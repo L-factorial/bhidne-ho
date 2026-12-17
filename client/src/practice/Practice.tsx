@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MarriageMeldCards } from '../components/MarriageMeldCards';
 import { physicalLabel } from '../multiplayer/marriage';
 import { HatterikaGame } from '../screens/HatterikaRoom';
-import { lobby, practiceMove } from './hatterika';
+import { botSchedule, lobby, lockBot, practiceMove, type PracticeTable } from './hatterika';
 import { PracticeBanner } from './PracticeBanner';
 import type { PracticeAlerts } from './alerts';
 import type { Invitation } from '../multiplayer/invitations';
@@ -45,6 +45,21 @@ const noop = () => {};
 const social = { connected: true, phrases: [], send: async () => {}, save: async () => {} };
 // Finish outstanding saves before reopening practice, even across modal mounts.
 let writes = Promise.resolve();
+
+// Mount only while bidding. A human bid must not restart the bot timers.
+function PracticeBids({ table, update }: {
+  table: PracticeTable['table'];
+  update: React.Dispatch<React.SetStateAction<PracticeTable>>;
+}) {
+  const [schedule] = useState(() => botSchedule(table));
+  useEffect(() => {
+    const timers = schedule.map(({ seat, delay }) =>
+      setTimeout(() => update((state) => lockBot(state, seat)), delay)
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [schedule, update]);
+  return null;
+}
 
 export function Practice({
   userId,
@@ -130,6 +145,15 @@ export function Practice({
       sub.remove();
     };
   }, [key]);
+
+  useEffect(() => {
+    if (!hatterika) return;
+    writes = writes
+      .then(() => AsyncStorage.setItem(key + '.hatterika', JSON.stringify(practice)))
+      .catch(() => {
+        if (mounted.current) setStorageError(true);
+      });
+  }, [hatterika, practice, key]);
 
   function commit(next: Match) {
     if (!progress || leaving.current) return;
@@ -369,17 +393,19 @@ export function Practice({
               path={ui('rooms.bot_practice')}
               close={back}
               send={async (kind, card) => {
-                const next = practiceMove(practice, kind, card);
-                setPractice(next);
-                writes = writes
-                  .then(() => AsyncStorage.setItem(key + '.hatterika', JSON.stringify(next)))
-                  .catch(() => {
-                    if (mounted.current) setStorageError(true);
-                  });
+                setPractice((state) => practiceMove(state, kind, card));
                 return true;
               }}
-            />
-            {online && <PracticeBanner feed={online.feed} open={openOnline} />}
+            >
+              {active && (
+                <PracticeBids
+                  key={practice.table.match + '-' + practice.table.rounds.length}
+                  table={practice.table}
+                  update={setPractice}
+                />
+              )}
+            </HatterikaGame>
+          {online && <PracticeBanner feed={online.feed} open={openOnline} />}
           </GameModalContent>
         </ThemeContext.Provider>
       </GameModalRoot>

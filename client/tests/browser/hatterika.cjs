@@ -42,7 +42,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         await page.getByTestId('hand-attention-expanded').getByTestId('attention-glow').waitFor();
         const tray = page.getByTestId('hatterika-tray');
         assert.match(await tray.getByTestId('hatterika-score-card').innerText(), /^[+-]\d+$/);
-        assert.equal(await tray.getByTestId('hatterika-bid-preview').innerText(), String(i));
+        assert.equal(await tray.getByTestId('hatterika-tray-empty').count(), 1);
         assert.equal(await tray.getByTestId('hatterika-tray-back').count(), 4);
         if (i === 1) await capture('hand-' + game);
         await click('Lock bid ' + i);
@@ -153,7 +153,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
     assert.equal(pending.players[0].locked, true);
     await peer.getByTestId('hand-attention-collapsed').click();
     assert.equal(await peer.getByTestId('hatterika-tray-back').count(), 1);
-    assert.equal(await peer.getByTestId('hatterika-bid-preview').count(), 0);
+    assert.equal(await peer.getByTestId('hatterika-tray-empty').count(), 1);
     await peer.getByTestId('hatterika-card-5').click();
     await peer.getByText('Lock bid 5', { exact: true }).click();
     for (const screen of [peer, page]) {

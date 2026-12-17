@@ -46,7 +46,7 @@ export function lobby(count = 4): PracticeTable {
 }
 
 export function practiceMove(state: PracticeTable, kind: Change | 'bid', card?: number): PracticeTable {
-  const { table: t, bots, deck } = state;
+  const { table: t } = state;
   const n = t.players.length;
   if (!t.match || t.finished) {
     if (kind === 'bot' && n < 5) return lobby(n + 1);
@@ -65,11 +65,37 @@ export function practiceMove(state: PracticeTable, kind: Change | 'bid', card?: 
         rounds: [],
         card: prizes[0],
         hand,
-        players: t.players.map((p) => ({ ...p, winner: false, points: 0, locked: p.bot })),
+        players: t.players.map((p) => ({ ...p, winner: false, points: 0, locked: false })),
       },
     };
   }
-  if (kind !== 'bid' || !card || !t.hand.includes(card)) return state;
+  if (kind !== 'bid' || t.bid !== null || !card || !t.hand.includes(card)) return state;
+  return lock(state, 0, card);
+}
+
+// Shuffle the seats independently of the cards. Separate the deadlines so two
+// bots cannot appear to play at the same instant on an active table.
+export function botSchedule(table: Table) {
+  const pending = table.players.flatMap((p, i) => (p.bot && !p.locked ? [i] : []));
+  let delay = 0;
+  return shuffled(pending).map((seat, i) => {
+    delay += (i === 0 ? 800 : 350) + Math.floor(Math.random() * 451);
+    return { seat, delay };
+  });
+}
+
+export function lockBot(state: PracticeTable, seat: number) {
+  if (!state.table.players[seat]?.bot || !state.deck.length) return state;
+  return lock(state, seat, state.table.bid);
+}
+
+function lock(state: PracticeTable, seat: number, card: number | null): PracticeTable {
+  const { table: t, bots, deck } = state;
+  if (t.players[seat].locked) return state;
+  const locked = t.players.map((p, i) => (i === seat ? { ...p, locked: true } : p));
+  if (card === null || !locked.every((p) => p.locked)) {
+    return { ...state, table: { ...t, players: locked, bid: card } };
+  }
   const bids = [card, ...bots.map((hand) => hand[0])];
   const unique = bids.filter((v) => bids.indexOf(v) === bids.lastIndexOf(v));
   const value = deck[0] + t.carry;
@@ -87,7 +113,7 @@ export function practiceMove(state: PracticeTable, kind: Change | 'bid', card?: 
   const players = t.players.map((p, i) => ({
     ...p,
     points: scores[i],
-    locked: p.bot && !finished,
+    locked: false,
     winner: finished && scores[i] === Math.max(...scores),
     last: finished ? scores[i] : p.last,
     total: p.total + (finished ? scores[i] : 0),
@@ -100,6 +126,7 @@ export function practiceMove(state: PracticeTable, kind: Change | 'bid', card?: 
       players,
       finished,
       games: t.games + Number(finished),
+      bid: null,
       card: deck[1] ?? null,
       carry: !finished && recipient === null ? value : 0,
       hand: t.hand.filter((v) => v !== card),

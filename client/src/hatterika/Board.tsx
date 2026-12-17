@@ -155,6 +155,7 @@ function BidSlot({
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: highlight ? 3 : state === 'empty' ? 2 : 1,
+        borderStyle: state === 'empty' ? 'dotted' : 'solid',
         borderColor: highlight ?? (state === 'empty' ? c.border : c.cardBorder),
         backgroundColor: bid !== undefined ? c.cardFace : 'transparent',
       }}
@@ -300,6 +301,7 @@ export function Board({
   return (
     <>
       <View
+        testID="hatterika-board"
         onLayout={({
           nativeEvent: {
             layout: { width, height },
@@ -442,9 +444,14 @@ export function Board({
         {t.card !== null || reveal ? (
           <View style={{ width: players.length >= 4 ? '28%' : '40%', alignItems: 'center', gap: 4 }}>
             <Text style={text}>{ui('hatterika.round', { number: t.rounds.length + (reveal ? 0 : 1) })}</Text>
-            <Animated.View testID={playback && recipient ? 'hatterika-flight' : undefined} style={flight}>
+            {/* Unmount the native flight transform before showing the next round's card. */}
+            {flight ? (
+              <Animated.View testID="hatterika-flight" style={flight}>
+                <ScoringCard value={value} />
+              </Animated.View>
+            ) : (
               <ScoringCard value={value} />
-            </Animated.View>
+            )}
             {stage === 'result' && recipient && motion && (
               <View
                 style={{
@@ -576,25 +583,20 @@ export function Hand({
                 <Text numberOfLines={1} style={{ color: c.text }}>
                   {name(p, me)}
                 </Text>
-                {p.id === me && ownBid !== undefined ? (
-                  <View testID="hatterika-bid-preview">
-                    <BidFace card={ownBid} />
-                  </View>
-                ) : (
-                  <View
-                    testID={p.locked ? 'hatterika-tray-back' : 'hatterika-tray-empty'}
-                    style={{
-                      width: 44,
-                      height: 66,
-                      borderWidth: 1,
-                      borderRadius: 9,
-                      borderColor: c.border,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {p.locked && <CardBack />}
-                  </View>
-                )}
+                <View
+                  testID={p.locked ? 'hatterika-tray-back' : 'hatterika-tray-empty'}
+                  style={{
+                    width: 44,
+                    height: 66,
+                    borderWidth: p.locked ? 1 : 2,
+                    borderStyle: p.locked ? 'solid' : 'dotted',
+                    borderRadius: 9,
+                    borderColor: c.border,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {p.locked && <CardBack />}
+                </View>
               </View>
             ))}
           </View>

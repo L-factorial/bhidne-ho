@@ -1,6 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lobby, practiceMove } from '../src/practice/hatterika.ts';
+import { botSchedule, lobby, lockBot, practiceMove } from '../src/practice/hatterika.ts';
+
+function playRound(state, card) {
+  const ready = botSchedule(state.table).reduce((s, { seat }) => lockBot(s, seat), state);
+  return practiceMove(ready, 'bid', card);
+}
+
+test('Bots lock separately and a saved early human bid waits for the last bot', () => {
+  let state = practiceMove(lobby(5), 'start');
+  const order = botSchedule(state.table);
+  assert.deepEqual(order.map(({ seat }) => seat).sort(), [1, 2, 3, 4]);
+  assert.ok(state.table.players.every((p) => !p.locked));
+  for (const [i, step] of order.entries()) {
+    const gap = step.delay - (order[i - 1]?.delay ?? 0);
+    assert.ok(i === 0 ? gap >= 800 && gap <= 1250 : gap >= 350 && gap <= 800);
+  }
+  const original = state.bots.map((hand) => hand[0]);
+  state = practiceMove(state, 'bid', 15);
+  assert.equal(practiceMove(state, 'bid', 1), state);
+  for (const [i, { seat }] of order.entries()) {
+    assert.equal(state.table.bid, 15);
+    assert.equal(state.table.players.filter((p) => p.locked).length, i + 1);
+    assert.equal(state.table.rounds.length, 0);
+    assert.equal(state.table.hand.length, 15);
+    assert.equal(botSchedule(state.table).length, 4 - i);
+    state = lockBot(JSON.parse(JSON.stringify(state)), seat);
+    if (i < 3) assert.equal(lockBot(state, seat), state);
+  }
+  assert.deepEqual(Object.values(state.table.rounds[0].bids), [15, ...original]);
+  assert.equal(state.table.bid, null);
+  assert.ok(state.table.players.every((p) => !p.locked));
+});
 
 test('Offline Hatterika spends all bids and supports a saved game and rematch', () => {
   for (let n = 2; n <= 5; n++) {
@@ -11,7 +42,7 @@ test('Offline Hatterika spends all bids and supports a saved game and rematch', 
       [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
     for (const card of bids) {
-      state = practiceMove(JSON.parse(JSON.stringify(state)), 'bid', card);
+      state = playRound(JSON.parse(JSON.stringify(state)), card);
       assert.equal(practiceMove(state, 'bid', card), state);
     }
     assert.equal(state.table.finished, true);
@@ -33,7 +64,7 @@ test('Practice clashes cancel all duplicates for either sign', () => {
     const state = practiceMove(lobby(5), 'start');
     state.deck[0] = value;
     state.bots = [[4], [4], [2], [9]];
-    const { table } = practiceMove(state, 'bid', 4);
+    const { table } = playRound(state, 4);
     assert.equal(table.rounds[0].recipient, value > 0 ? '4' : '3');
   }
 });
@@ -41,7 +72,7 @@ test('Practice clashes cancel all duplicates for either sign', () => {
 test('Practice carries all clashes, combines signs and drops the last unresolved prize', () => {
   let state = practiceMove(lobby(2), 'start');
   state.bots[0] = [...state.table.hand];
-  for (let i = 1; i <= 15; i++) state = practiceMove(state, 'bid', i);
+  for (let i = 1; i <= 15; i++) state = playRound(state, i);
   assert.equal(state.table.rounds.at(-1).value, 40);
   assert.equal(state.table.carry, 0);
   assert.ok(state.table.players.every((p) => p.winner && p.points === 0));

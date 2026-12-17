@@ -77,7 +77,9 @@ export function HatterikaGame({
   me,
   close,
   status,
+  children,
 }: {
+  children?: import('react').ReactNode;
   mode: 'room' | 'public' | 'practice';
   path: string;
   me: string;
@@ -114,6 +116,7 @@ export function HatterikaGame({
     <View
       style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: c.background }}
     >
+      {active && !playing && children}
       <GameTableHeader
         title={ui('hatterika.title')}
         path={path}

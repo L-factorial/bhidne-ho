@@ -14,14 +14,30 @@ const site = process.env.TEST_WEB_URL;
     const bid = async (card, mode) => {
       await id('hand-attention-collapsed').click();
       await id('hatterika-card-' + card).click();
+      const pending = id('hatterika-tray-empty').first();
+      assert.equal(await pending.evaluate((el) => getComputedStyle(el).borderTopStyle), 'dotted');
       await click('Lock bid ' + card);
+      if (mode === 'practice') {
+        await id('hatterika-tray').waitFor({ state: 'detached' });
+        assert.ok((await id('hatterika-slot-empty').count()) > 0);
+        assert.equal(await id('hatterika-slot-revealed').count(), 0);
+      }
       await id('hatterika-round-backs').waitFor();
       assert.equal(await id('hatterika-tray').count(), 0);
       await id('hatterika-round-callout').waitFor();
       assert.equal(await id('hatterika-round-callout').innerText(), 'Hatterika!');
+      const board = id('hatterika-board');
+      const flight = await board.getByTestId('hatterika-flight').elementHandle();
       if (process.env.SCREENSHOT_DIR)
         await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-' + mode + '.png' });
       await id('hand-attention-collapsed').waitFor();
+      assert.equal(await flight.evaluate((node) => node.isConnected), false);
+      const cardBox = await board.getByTestId('hatterika-score-card').boundingBox();
+      const tableBox = await board.boundingBox();
+      assert.equal(cardBox.width, 62);
+      assert.equal(cardBox.height, 85);
+      assert.ok(Math.abs(cardBox.x + cardBox.width / 2 - tableBox.x - tableBox.width / 2) < 2);
+      assert.ok(Math.abs(cardBox.y + cardBox.height / 2 - tableBox.y - tableBox.height / 2) < 20);
     };
     try {
       await page.goto(site + '/index.html');
@@ -37,8 +53,46 @@ const site = process.env.TEST_WEB_URL;
       await click('Start game');
       const save = () =>
         page.evaluate(() => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest.hatterika')));
-      await page.waitForFunction(() => localStorage.getItem('bhidne.practice.v1.guest.hatterika'));
-      await bid((await save()).bots[0][0], 'practice');
+      await page.waitForFunction(
+        () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest.hatterika'))?.table.card
+      );
+      assert.equal(await id('hatterika-slot-empty').count(), 4);
+      const slots = id('hatterika-slot-empty');
+      assert.ok(
+        await slots.evaluateAll((els) => els.every((el) => getComputedStyle(el).borderTopStyle === 'dotted'))
+      );
+      for (let count = 1; count <= 3; count++) {
+        await page.waitForFunction(
+          (n) =>
+            document.querySelectorAll('[data-testid="hatterika-slot-locked"]').length === n &&
+            document.querySelectorAll('[data-testid="hatterika-slot-empty"]').length === 4 - n,
+          count
+        );
+        if (count === 1 && process.env.SCREENSHOT_DIR)
+          await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-pending.png' });
+        assert.equal(await id('hatterika-slot-revealed').count(), 0);
+      }
+      // Force two matching bot bids while the local player wins +4, then show +1.
+      await page.evaluate(() => {
+        const key = 'bhidne.practice.v1.guest.hatterika';
+        const state = JSON.parse(localStorage.getItem(key));
+        state.deck = [4, 1, ...state.deck.filter((v) => v !== 4 && v !== 1)];
+        state.table.card = 4;
+        state.table.players.forEach((p) => (p.locked = false));
+        state.bots = state.bots.map((hand, i) => {
+          const first = [3, 3, 2][i];
+          return [first, ...hand.filter((v) => v !== first)];
+        });
+        localStorage.setItem(key, JSON.stringify(state));
+      });
+      await page.reload();
+      await id('guest-practice').click();
+      await id('practice-hatterika').click();
+      assert.equal(await id('hatterika-slot-empty').count(), 4);
+      await bid(15, 'practice');
+      assert.equal(await id('hatterika-slot-empty').count(), 4);
+      assert.equal(await id('hatterika-score-card').innerText(), '+1');
+      assert.equal((await save()).table.players[0].points, 4);
       await page.getByLabel('Pause practice', { exact: true }).click();
       await id('practice-hatterika').click();
       assert.equal((await save()).table.rounds.length, 1);

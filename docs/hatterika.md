@@ -18,7 +18,7 @@ PostgreSQL migration 51 stores current state and removes departed members. Write
 
 ## Bot practice
 
-Practice with Bots works offline for guests and signed-in players. The default table has three bots. Add or remove bots before starting to play with one to four opponents. Each bot shuffles its entire bidding order before the first bid. Practice saves the current game on the device separately for each account and the guest. Opening the game again resumes that save. Practice never changes public ratings.
+Practice with Bots works offline for guests and signed-in players. The default table has three bots. Add or remove bots before starting to play with one to four opponents. Each bot shuffles its entire bidding order before the first bid. At the start of each round the slots are empty. Bots place face-down cards in random order, starting after 0.8–1.25 seconds and then 0.35–0.8 seconds apart. You can bid immediately. Bids stay hidden until everyone has played. Practice saves the current game on the device separately for each account and the guest. Opening the game again resumes that save. Practice never changes public ratings.
 
 ## Public play
 
