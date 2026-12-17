@@ -21,7 +21,9 @@ type RoomInvitation = { id: string; room_id: string; room_name: string; inviter_
 
 const playerName = (player: Player) => player.display_name || player.username || player.user_id;
 
-export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActivity }: { session: Session; onOpenActivity?: (target:Invitation)=>void; onOpenTable?: (invitation: TableInvitation) => void; onOpenRoom?: (invitation: RoomInvitation) => void }) {
+export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActivity, practiceAlerts }: {
+  practiceAlerts?: import('../practice/alerts').PracticeAlerts;
+  session: Session; onOpenActivity?: (target:Invitation)=>void; onOpenTable?: (invitation: TableInvitation) => void; onOpenRoom?: (invitation: RoomInvitation) => void }) {
   useUiLanguage();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -49,6 +51,20 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
       const requests = friends.incoming.map(actor => ({ id: `request:${actor.user_id}`, kind: 'friend_request' as const,
         actor, created_at: Date.now(), read: false }));
       if (!signal?.aborted && version === refreshVersion.current) {
+        practiceAlerts?.inbox([
+          ...invitations.filter(i=>!i.room_notification).map(i=>({
+            kind:'invite' as const,id:'table:'+i.id,from:i.inviter&&playerName(i.inviter),name:i.table_name,
+            target:{roomId:i.room_id,matchId:i.match_id,recipientId:session.user_id,notificationKind:'game_invitation',eventId:'table:'+i.id},
+          })),
+          ...rooms.map(i=>({
+            kind:'invite' as const,id:'room:'+i.id,from:i.inviter&&playerName(i.inviter),name:i.room_name,
+            target:{roomId:i.room_id,recipientId:session.user_id,notificationKind:'room_invitation',eventId:'room:'+i.id},
+          })),
+          ...requests.map(r=>({kind:'friend' as const,id:r.id,from:playerName(r.actor)})),
+          ...value.filter(n=>!n.read&&n.kind==='chat').map(n=>({
+            kind:'chat' as const,id:'chat:'+(n.payload?.source_id??n.id),from:playerName(n.actor),
+          })),
+        ]);
         const ids=[...invitations.map(i=>`table:${i.id}`),...rooms.map(i=>`room:${i.id}`)];
         const fresh=freshInvitations(ids);
         if(fresh?.length)playSound('invitation',`invite:${session.user_id}:${fresh.at(-1)}`);

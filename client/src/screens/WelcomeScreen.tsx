@@ -11,6 +11,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { branding } from '../branding';
 import { BrandBanner } from '../components/BrandArt';
+import {Practice} from '../practice/Practice';
+import {Ionicons} from '@expo/vector-icons';
 import { SignInButton } from '../components/SignInButton';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +32,7 @@ export function WelcomeScreen({ onEnterLobby }: { onEnterLobby: () => void }) {
   const paddingLeft = Math.max(insets.left, wide ? 40 : 16);
   const paddingRight = Math.max(insets.right, wide ? 40 : 16);
   const artworkWidth = Math.max(0, Math.min(wideLayoutWidth, width - paddingLeft - paddingRight) - widePanelWidth - wideColumnGap);
+  const [practice,setPractice]=useState(false);
   const [notice, setNotice] = useState('');
   return (
     <LinearGradient colors={[colors.surface, colors.background, colors.background]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.page}>
@@ -63,6 +66,16 @@ export function WelcomeScreen({ onEnterLobby }: { onEnterLobby: () => void }) {
               </Pressable>
             </View>}
             <View style={styles.divider}><View style={styles.dividerLine}/><Text style={{color:colors.accent,fontSize:22}}>♠</Text><View style={styles.dividerLine}/></View>
+            <Pressable testID="guest-practice" accessibilityRole="button" onPress={()=>setPractice(true)}
+              style={({pressed})=>({flexDirection:'row',alignItems:'center',justifyContent:'center',gap:12,minHeight:62,
+                padding:10,borderRadius:radii.large,borderColor:colors.tableTrim,borderWidth:1,backgroundColor:pressed?colors.surfaceSelected:colors.surfaceRaised})}>
+              <Ionicons name="hardware-chip-outline" size={26} color={colors.accent}/>
+              <View style={{flexShrink:1,gap:2}}>
+                <Text style={{fontFamily:fonts.medium,fontSize:16,color:colors.text}}>{ui('rooms.bot_practice')}</Text>
+                <Text style={{fontSize:13,color:colors.textMuted}}>{ui('rooms.practice_guest')}</Text>
+              </View>
+            </Pressable>
+            {practice && <Practice onExit={()=>setPractice(false)} onSignIn={onEnterLobby}/>}
             <PolicyLinks />
           </View>
         </View>

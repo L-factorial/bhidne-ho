@@ -1,0 +1,561 @@
+import { PracticeConfigContext } from '../components/GameMenu';
+import { RoomSheet } from '../components/RoomSheet';
+import { config, fields, options, type Config } from './config';
+import { marriageScores } from './marriage';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import { MarriageMeldCards } from '../components/MarriageMeldCards';
+import { physicalLabel } from '../multiplayer/marriage';
+import { PracticeBanner } from './PracticeBanner';
+import type { PracticeAlerts } from './alerts';
+import type { Invitation } from '../multiplayer/invitations';
+import { GameModalRoot, GameModalContent } from '../components/GameModal';
+import { AppText as Text } from '../components/AppText';
+import { BrandLogo, GameIcon, HeaderHomeContext } from '../components/BrandArt';
+import { useTableTheme } from '../TableThemeProvider';
+import { fonts, radii, useTheme, ThemeContext } from '../theme';
+import { gameLabel } from '../i18n/display';
+import { ui } from '../i18n/copy';
+import { useUiLanguage } from '../i18n/useUiLanguage';
+import { LiveGameTable } from '../screens/LiveGameTable';
+import { FlushTable } from '../screens/FlushTable';
+import { MarriageTable } from '../screens/MarriageTable';
+import {
+  botDelay,
+  countFor,
+  games,
+  levels,
+  record,
+  restore,
+  snapshot,
+  start,
+  step,
+  type Match,
+  type Progress,
+} from './session';
+import { botName } from './bots';
+import type { Difficulty, Game } from './cards';
+
+const noop = () => {};
+const social = { connected: true, phrases: [], send: async () => {}, save: async () => {} };
+// Finish outstanding saves before reopening practice, even across modal mounts.
+let writes = Promise.resolve();
+
+export function Practice({
+  userId,
+  avatar,
+  name,
+  onSignIn,
+  online,
+  onExit,
+}: {
+  online?: { feed: PracticeAlerts; open: (target?: Invitation) => void };
+  userId?: string;
+  avatar?: string | null;
+  name?: string;
+  onSignIn?: () => void;
+  onExit: () => void;
+}) {
+  useUiLanguage();
+  const { colors: lobbyColors } = useTheme(),
+    { theme } = useTableTheme(),
+    insets = useSafeAreaInsets();
+  const key = 'bhidne.practice.v1.' + (userId ? 'account.' + userId : 'guest');
+  const [progress, setProgress] = useState<Progress>();
+  const [storageError, setStorageError] = useState(false);
+  const [game, choose] = useState<Game>();
+  const [difficulty, level] = useState<Difficulty>('normal');
+  const [count, players] = useState(4);
+  const [preferences, setPreferences] = useState(() => config());
+  const [editing, edit] = useState(false);
+  const [match, setMatch] = useState<Match>();
+  const [paused, pause] = useState(false);
+  const [replace, confirm] = useState(false);
+  const [error, setError] = useState(false);
+  const [active, setActive] = useState(AppState.currentState !== 'background');
+  const latest = useRef<Match | undefined>(undefined);
+  const leaving = useRef(false);
+  const mounted = useRef(false);
+  const me = name || ui('common.you');
+  const player = (i: number) => (i && match ? botName(match.bots[i - 1], me) : me);
+  const round = match?.round,
+    finished = !!round?.winners;
+  const playing = !!match && !finished && !paused;
+  const c = playing ? theme.colors : lobbyColors;
+  useEffect(() => {
+    let alive = true;
+    mounted.current = true;
+    void writes
+      .then(() => AsyncStorage.getItem(key))
+      .then((raw) => {
+        if (alive) setProgress(restore(raw));
+      })
+      .catch(() => {
+        if (alive) {
+          setStorageError(true);
+          setProgress(restore(null));
+        }
+      });
+    const sub = AppState.addEventListener('change', (state) => {
+      setActive(state === 'active');
+      if (state !== 'active' && latest.current) pause(true);
+    });
+    return () => {
+      alive = false;
+      mounted.current = false;
+      sub.remove();
+    };
+  }, [key]);
+
+  function commit(next: Match) {
+    if (!progress || leaving.current) return;
+    if (next === latest.current) {
+      setError(true);
+      return;
+    }
+    latest.current = next;
+    setMatch(next);
+    setError(false);
+    pause(false);
+    confirm(false);
+    const updated = record(progress, next);
+    setProgress(updated);
+    void persist(updated);
+  }
+  function persist(data: Progress) {
+    const pending = writes.then(() => AsyncStorage.setItem(key, JSON.stringify(data)));
+    writes = pending.catch(() => {
+      if (mounted.current) setStorageError(true);
+    });
+    return pending;
+  }
+
+  async function openOnline(target?: Invitation) {
+    if (!online || leaving.current || latest.current !== match) return;
+    const alert = online.feed.current();
+    if (!alert) return;
+    if (!match || finished || !progress) return online.open(target);
+    // Stop timers and flush this exact hand before dismissing the practice modal.
+    edit(false);
+    leaving.current = true;
+    pause(true);
+    try {
+      await persist(progress);
+      if (!mounted.current) return;
+      setStorageError(false);
+      const current = online.feed.current();
+      if (current?.id === alert.id && (current.kind !== 'offer' || current.expires > Date.now()))
+        online.open(target);
+    } catch {
+      // persist reports storage failure. Leave the hand paused for a retry.
+    } finally {
+      leaving.current = false;
+    }
+  }
+  useEffect(() => {
+    if (editing || !match || !playing || !active || !match.round.turn) return;
+    const s = match.round;
+    const timer = setTimeout(
+      () => {
+        if (
+          latest.current === match &&
+          AppState.currentState !== 'background' &&
+          AppState.currentState !== 'inactive'
+        ) {
+          const next = step(match);
+          if (next === match) {
+            setError(true);
+            pause(true);
+          } else commit(next);
+        }
+      },
+      botDelay(s)
+    );
+    return () => clearTimeout(timer);
+  }, [match, playing, active, editing]);
+
+  function picker() {
+    latest.current = undefined;
+    setMatch(undefined);
+    choose(undefined);
+    pause(false);
+    confirm(false);
+    setError(false);
+  }
+  function back() {
+    if (editing) edit(false);
+    else if (replace) confirm(false);
+    else if (playing) pause(true);
+    else if (paused) pause(false);
+    else if (game) picker();
+    else onExit();
+  }
+  const saved = game && progress?.saved[game];
+  const button = (id: string, label: string, action: () => void, primary = false, selected = false) => (
+    <Pressable
+      key={id}
+      testID={'practice-' + id}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={action}
+      style={({ pressed }) => ({
+        backgroundColor: primary ? c.accent : selected ? c.surfaceSelected : c.surfaceRaised,
+        borderWidth: 1,
+        borderColor: selected || primary ? c.accent : c.borderSubtle,
+        borderRadius: radii.medium,
+        flexGrow: 1,
+        minHeight: 48,
+        padding: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      <Text
+        style={{
+          color: primary ? c.background : c.text,
+          fontSize: 16,
+          fontFamily: fonts.medium,
+          textAlign: 'center',
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+  const label = { fontFamily: fonts.medium, color: c.text, fontSize: 16 };
+  const detail = { fontFamily: fonts.body, color: c.textMuted, fontSize: 14, lineHeight: 21 };
+  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8 };
+  const title = { fontFamily: fonts.editorial, fontSize: 28, textAlign: 'center' as const, color: c.text };
+  const alert = storageError && (
+    <Text accessibilityRole="alert" style={{ color: c.danger }}>
+      {ui('rooms.practice_storage')}
+    </Text>
+  );
+  const current = round?.config ?? preferences;
+  const scores = round?.game === 'marriage' && finished ? marriageScores(round) : [];
+  function updateSettings(changes: Partial<Config>, nextLevel = round?.difficulty ?? difficulty) {
+    const updated = { ...current, ...changes };
+    level(nextLevel);
+    setPreferences({ ...preferences, ...changes });
+    if (match && !match.round.winners)
+      commit({ ...match, round: { ...match.round, config: updated, difficulty: nextLevel } });
+  }
+  function optionLabel(key: keyof Config, value: Config[keyof Config]) {
+    if (typeof value === 'boolean') return ui(value ? 'common.on' : 'common.off');
+    if (typeof value === 'string') return ui(`rooms.practice_${value}`);
+    if (!value && (key === 'blindShow' || key === 'sideShow')) return ui('common.off');
+    return String(value);
+  }
+  function setting(key: keyof Config) {
+    if (key === 'sideShow' && (match ? countFor(match) : count) < 3) return null;
+    const title = ui(`rooms.practice_${key}`);
+    if (playing && key !== 'speed')
+      return (
+        <View key={key} style={{ ...row, justifyContent: 'space-between' }}>
+          <Text style={{ ...detail, flexShrink: 1 }}>{title}</Text>
+          <Text style={label}>{optionLabel(key, current[key])}</Text>
+        </View>
+      );
+    return (
+      <View key={key} style={{ gap: 8 }}>
+        <Text style={label}>{title}</Text>
+        <View style={row}>
+          {options[key].map((value) =>
+            button(
+              key + '-' + value,
+              optionLabel(key, value),
+              () => updateSettings({ [key]: value }),
+              false,
+              current[key] === value
+            )
+          )}
+        </View>
+      </View>
+    );
+  }
+  const settings = editing && game && (
+    <RoomSheet
+      visible
+      title={ui('common.game_rules_config')}
+      testID="practice-config"
+      onClose={() => edit(false)}
+      footer={<View style={{ padding: 12 }}>{button('done', ui('common.done'), () => edit(false), true)}</View>}
+    >
+      <View style={{ gap: 16 }}>
+        <Text style={label}>{ui('rooms.practice_difficulty')}</Text>
+        <View style={row}>
+          {levels.map((d) =>
+            button(
+              'level-' + d,
+              ui(`rooms.practice_${d}`),
+              () => updateSettings({}, d),
+              false,
+              d === (round?.difficulty ?? difficulty)
+            )
+          )}
+        </View>
+        {setting('speed')}
+        <Text style={{ ...label, borderTopWidth: 1, borderColor: c.borderSubtle, paddingTop: 16 }}>
+          {gameLabel(game)}
+        </Text>
+        {playing && <Text style={detail}>{ui('rooms.practice_locked')}</Text>}
+        {fields[game].map(setting)}
+      </View>
+    </RoomSheet>
+  );
+  function table(m: Match) {
+    const props = {
+      snapshot: snapshot(m, me, avatar),
+      busy: false,
+      connectionReady: true,
+      social,
+      error: error ? ui('rooms.practice_invalid') : '',
+      onBack: back,
+      onAction: (command: string, payload?: object) => {
+        if (latest.current === m && !m.round.turn) commit(step(m, { command, payload }));
+      },
+      onStart: noop,
+      onSave: noop,
+      onNewGame: picker,
+      onTableAction: noop,
+    };
+    switch (m.round.game) {
+      case 'marriage':
+        return <MarriageTable {...props} />;
+      case 'callbreak':
+        return <LiveGameTable {...props} onNextDeal={noop} />;
+      case 'flush':
+        return <FlushTable {...props} onLock={noop} />;
+    }
+  }
+  return (
+    <GameModalRoot visible onRequestClose={back} animationType="fade">
+      <HeaderHomeContext.Provider value={playing ? back : onExit}>
+        <View
+          testID="practice"
+          style={{
+            flex: 1,
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            backgroundColor: playing ? theme.colors.background : c.background,
+          }}
+        >
+          {alert}
+          {playing && match ? (
+            <ThemeContext.Provider value={theme}>
+              <PracticeConfigContext.Provider value={() => edit(true)}>
+                <GameModalContent>
+                  {table(match)}
+                  {settings}
+                </GameModalContent>
+              </PracticeConfigContext.Provider>
+            </ThemeContext.Provider>
+          ) : (
+            <GameModalContent>
+              <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 20 }}>
+                <View
+                  style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: 16, marginVertical: 'auto' }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Pressable
+                      testID="practice-back"
+                      accessibilityRole="button"
+                      accessibilityLabel={ui('common.back')}
+                      onPress={back}
+                      style={{ width: 44, height: 44, justifyContent: 'center' }}
+                    >
+                      <Ionicons name="arrow-back" size={25} color={c.text} />
+                    </Pressable>
+                    <BrandLogo />
+                    <View style={{ width: 44 }} />
+                  </View>
+                  <Text style={{ ...detail, textAlign: 'center', color: c.accent }}>
+                    {ui('rooms.bot_practice')}
+                  </Text>
+                  {progress && !game && (
+                    <>
+                      <Text accessibilityRole="header" style={title}>
+                        {ui('rooms.practice_choose')}
+                      </Text>
+                      {games.map((g) => {
+                        const stats = progress.stats[g];
+                        return (
+                          <Pressable
+                            key={g}
+                            testID={'practice-' + g}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              choose(g);
+                              players(4);
+                              level('normal');
+                            }}
+                            style={({ pressed }) => ({
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 14,
+                              padding: 16,
+                              borderRadius: radii.large,
+                              borderWidth: 1,
+                              borderColor: c.tableTrim,
+                              backgroundColor: pressed ? c.surfaceSelected : c.surface,
+                            })}
+                          >
+                            <GameIcon game={g} />
+                            <View style={{ flex: 1, gap: 3 }}>
+                              <Text style={{ ...label, fontSize: 20 }}>{gameLabel(g)}</Text>
+                              {stats && <Text style={detail}>{ui('rooms.practice_stats', stats)}</Text>}
+                              {progress.saved[g] && (
+                                <Text style={{ ...detail, color: c.accent }}>{ui('rooms.practice_resume')}</Text>
+                              )}
+                            </View>
+                            <Ionicons name="chevron-forward" size={20} color={c.textMuted} />
+                          </Pressable>
+                        );
+                      })}
+                      <Text style={{ ...detail, textAlign: 'center' }}>{ui('rooms.practice_detail')}</Text>
+                    </>
+                  )}
+                  {game && (
+                    <>
+                      <View style={{ alignSelf: 'center' }}>
+                        <GameIcon game={game} size={70} />
+                      </View>
+                      <Text accessibilityRole="header" style={title}>
+                        {gameLabel(game)}
+                      </Text>
+                      {match && round ? (
+                        round.winners ? (
+                          <>
+                            <Text style={title}>
+                              {ui(round.winners.includes(0) ? 'rooms.practice_win' : 'rooms.practice_result')}
+                            </Text>
+                            <Text style={label}>
+                              {ui('rooms.practice_winner', { name: round.winners.map(player).join(', ') })}
+                            </Text>
+                            {Array.from({ length: countFor(match) }, (_, i) => (
+                              <View key={i} style={{ ...row, justifyContent: 'space-between' }}>
+                                <Text style={label}>{player(i)}</Text>
+                                {round.game === 'callbreak' ? (
+                                  <Text style={detail}>
+                                    {ui('rooms.practice_bid', { bid: round.bids[i], won: round.won[i] })} ·{' '}
+                                    {(round.scores[i] / 10).toFixed(1)}
+                                  </Text>
+                                ) : round.game === 'flush' ? (
+                                  <Text style={detail}>
+                                    {round.hands[i].map((face) => physicalLabel('D0:' + face)).join('  ')} ·{' '}
+                                    {(round.winners?.includes(i)
+                                      ? round.players.reduce((n, p) => n + p.total_contribution, 0)
+                                      : 0) - round.players[i].total_contribution}
+                                  </Text>
+                                ) : (
+                                  <Text style={detail}>
+                                    {round.seats[i].folded
+                                      ? ui('flush.folded')
+                                      : ui(
+                                          round.seats[i].seen ? 'marriage.maal_seen' : 'marriage.maal_not_seen'
+                                        )}{' '}
+                                    · {scores[i]}
+                                  </Text>
+                                )}
+                              </View>
+                            ))}
+                            {round.game === 'marriage' && round.winning && (
+                              <>
+                                <Text style={label}>{ui('marriage.final_combo')}</Text>
+                                {round.tiplu && (
+                                  <Text style={detail}>
+                                    {ui('marriage.maal')} · {physicalLabel(round.tiplu.card_id)}
+                                  </Text>
+                                )}
+                                <MarriageMeldCards groups={round.winning} />
+                              </>
+                            )}
+                            {button(
+                              'again',
+                              ui('rooms.play_again'),
+                              () => commit(start(game, round.difficulty, countFor(match), me, round.config)),
+                              true
+                            )}
+                            {button('change', ui('rooms.practice_change'), picker)}
+                            {onSignIn &&
+                              button('online', ui('rooms.practice_online'), () => {
+                                onExit();
+                                onSignIn();
+                              })}
+                            {button('exit', ui('common.back'), onExit)}
+                          </>
+                        ) : (
+                          <>
+                            <Text style={{ ...label, textAlign: 'center' }}>{ui('rooms.practice_paused')}</Text>
+                            {error && (
+                              <Text accessibilityRole="alert" style={{ color: c.danger }}>
+                                {ui('rooms.practice_invalid')}
+                              </Text>
+                            )}
+                            {button('continue', ui('rooms.practice_resume'), () => pause(false), true)}
+                            {button('change', ui('rooms.practice_change'), picker)}
+                            {button('exit', ui(storageError ? 'common.back' : 'rooms.practice_exit'), onExit)}
+                          </>
+                        )
+                      ) : (
+                        <>
+                          <Text style={{ ...detail, textAlign: 'center' }}>{ui(`rooms.practice_${game}`)}</Text>
+                          {saved && !replace && (
+                            <>
+                              <Text style={detail}>
+                                {ui('rooms.practice_saved')} · {ui(`rooms.practice_${saved.round.difficulty}`)} ·{' '}
+                                {ui('rooms.count_players', { count: countFor(saved) })}
+                              </Text>
+                              {button('resume', ui('rooms.practice_resume'), () => commit(saved), true)}
+                            </>
+                          )}
+                          <Text style={label}>{ui('rooms.practice_difficulty')}</Text>
+                          <View style={row}>
+                            {levels.map((d) =>
+                              button(d, ui(`rooms.practice_${d}`), () => level(d), false, d === difficulty)
+                            )}
+                          </View>
+                          <Text style={label}>{ui('rooms.practice_count')}</Text>
+                          <View style={row}>
+                            {(game === 'callbreak' ? [4] : [2, 3, 4, 5]).map((n) =>
+                              button('count-' + n, String(n), () => players(n), false, n === count)
+                            )}
+                          </View>
+                          {button('settings', ui('common.game_rules_config'), () => edit(true))}
+                          {replace && (
+                            <Text accessibilityRole="alert" style={label}>
+                              {ui('rooms.practice_confirm')}
+                            </Text>
+                          )}
+                          {button(
+                            'start',
+                            ui(saved ? 'rooms.practice_replace' : 'rooms.practice_start'),
+                            () => {
+                              if (saved && !replace) confirm(true);
+                              else commit(start(game, difficulty, count, me, preferences));
+                            },
+                            !saved || replace
+                          )}
+                          {replace && button('cancel', ui('common.back'), () => confirm(false))}
+                        </>
+                      )}
+                    </>
+                  )}
+                </View>
+              </ScrollView>
+              {settings}
+            </GameModalContent>
+          )}
+          {online && <PracticeBanner feed={online.feed} open={openOnline} />}
+        </View>
+      </HeaderHomeContext.Provider>
+    </GameModalRoot>
+  );
+}

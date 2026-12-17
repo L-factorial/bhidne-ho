@@ -222,7 +222,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   </View> : null;
   return <View style={s.page} testID="marriage-table">
     <ThemeBackdrop />
-    <GameTableHeader publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+    <GameTableHeader practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
       drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
       {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
         poke={() => setPoke(null)} pokePlayer={setPoke} canPoke={social.connected}

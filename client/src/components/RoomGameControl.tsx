@@ -263,8 +263,12 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
           if(controller.signal.aborted||generation.current!==version)return;
           presentation.confirm(presentationEpoch);
           if(runtime && data.match_id && !selectedMatch.current && data.status!=='ended')selectedMatch.current=data.match_id;
-          if (hadPending) {
-            setError(result.error ? playerError(result.error) : ''); setBusy(false); setActionNotice('');
+          if (hadPending) setError(result.error ? playerError(result.error) : '');
+          // A previous refresh may have confirmed the move before its resume
+          // read failed. On retry, hadPending is already false.
+          if (!commandClient.pending && !pending.current) {
+            setBusy(false);
+            setActionNotice('');
           }
           if (!controller.signal.aborted && generation.current === version) {
             setSnapshot(current=>committedSnapshot(current,data)); snapshotRef.current=committedSnapshot(snapshotRef.current,data); refreshFailed=false; setRefreshError(''); setError(current=>isActivityCopy(current)?'':clearObsoleteTurnError(current,data)); setSynced(true);

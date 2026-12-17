@@ -59,3 +59,12 @@ test('Call Break inward cards and two-row seats do not overlap at narrow widths 
     for(const [index,seat] of seats.entries())assert.ok(seats.slice(index+1).every(other=>!overlaps(seat,other)));
   }
 });
+
+test('Call Break side opponents stay near mid-table even on tall phones',()=>{
+ for(const count of [4,5])for(const height of [556,700,960]){
+  const layout=callBreakSeatGeometry(count,390,1,0,height);
+  const left=layout.positions[1],right=layout.positions.at(-1);
+  assert.equal(left.y,right.y);
+  assert.ok(Math.abs(left.y/layout.height-.5)<.06);
+ }
+});

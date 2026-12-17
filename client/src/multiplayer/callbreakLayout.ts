@@ -6,7 +6,7 @@ export function callBreakSeatGeometry(count: number, width: number, fontScale = 
   const height = Math.max(minimumHeight, availableHeight || minimumHeight);
   const middle = width / 2, top = seatHeight / 2 + 14, bottom = height - seatHeight / 2 - 14;
   const left = seatWidth / 2, right = width - seatWidth / 2;
-  const side = bottom - seatHeight;
+  const side = height * .53;
   const positions = count === 2 ? [[middle, bottom], [middle, top]]
     : count === 3 ? [[middle, bottom], [left, top], [right, top]]
     : count === 4 ? [[middle, bottom], [left, side], [middle, top], [right, side]]
@@ -21,6 +21,8 @@ export function inwardTrickPosition(layout: ReturnType<typeof callBreakSeatGeome
   const top = seat.y <= layout.seatHeight / 2 + 14;
   const bottom = index === 0;
   if (top || bottom) return { x: seat.x, y: seat.y + (top ? 1 : -1) * (layout.seatHeight / 2 + (top ? 36 : 60)) };
-  return { x: seat.x < layout.center.x ? Math.min(layout.center.x - 32, seat.x + layout.seatWidth * .3)
-    : Math.max(layout.center.x + 32, seat.x - layout.seatWidth * .3), y: seat.y - layout.seatHeight / 2 - 60 };
+  // Keep both side plays below their seats, clear of the round label and bottom play.
+  const offset = Math.max(46, layout.center.x - layout.seatWidth * .8);
+  return { x: layout.center.x + (seat.x < layout.center.x ? -offset : offset),
+    y: seat.y + layout.seatHeight / 2 + 36 };
 }

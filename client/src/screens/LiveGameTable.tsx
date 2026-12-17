@@ -44,6 +44,9 @@ export type PlayMode = 'manual';
 
 type Trick = { trick_number: number; plays: { player_id: number; card: string }[]; complete: boolean; winner?: number };
 export type RoomSnapshot = {
+  practice?: boolean;
+  practiceDeals?: number;
+  practiceOvertrick?: number;
   session?: import('../multiplayer/tableSession').TableSession;
   card_theme?: string; can_change_card_theme?: boolean; card_theme_controller_id?: string | null;
   rule_proposal?: RuleProposalView | null; chat_enabled?: boolean;
@@ -138,7 +141,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
     ? `${handDealKey}:${game?.phase}:${isTurn}:${game?.current_trick?.trick_number || deal?.tricks_completed || 0}` : null;
   const cards = useCallBreakHand({ deal: handDealKey, turn: !reveal && !busy ? promptKey : null,
     revision: game?.revision ?? 0, hand: mine?.hand ?? [], busy, error, keepCollapsed: stats.open }, onAction);
-  const header = <><GameTableHeader publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+  const header = <><GameTableHeader practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
     drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
     {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
       rules={() => setRulesOpen(true)} rulesConfig={() => setConfigOpen(true)} poke={() => setPokeTarget(null)} pokePlayer={setPokeTarget} canPoke={social.connected} />}
@@ -195,7 +198,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
     <GameStats snapshot={snapshot} open={stats.open} onOpen={() => { cards.collapse(); stats.show(); }} onClose={stats.close}>
     <FittedGameTable testID="callbreak-play-viewport" onSize={(width,height)=>{setTableWidth(width);setTableHeight(height);}} contentStyle={{alignItems:'center',paddingBottom:12}}><View style={{ width }}>
     {!!(error || snapshot.error) && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error || (snapshot.error ? playerError(snapshot.error) : ''), 'feedback')}</Text>}
-    <CardTable liveWins={!ended && snapshot.status === 'playing' && game.phase === 'PLAYING' && !game.finished && !snapshot.round_review} height={tableHeight - 12} detailedStats centerStatus={<><Text numberOfLines={2} style={[styles.meta, { textAlign: 'center' }]}>{ui('callbreak.summary_round', { round: deal.deal_number, total: 5 })}{'\n'}{ui('callbreak.summary_hand', { hand: trick?.trick_number ?? Math.min(deal.tricks_completed + 1, deal.tricks_required), total: deal.tricks_required })}</Text><Text accessibilityLiveRegion="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{game.turn.player_id ? ui('common.player_s_turn', { player: playerName(game.turn.player_id) }) : ui('callbreak.current_trick')}</Text></>} showScores={game.phase === 'BIDDING' || game.phase === 'PLAYING'} compact={mobile && screenHeight < 760} centerControl={ended ? endedNotice : preparation || showDealerNotice ? <View style={{gap:8,alignItems:'center'}}>
+    <CardTable liveWins={!ended && snapshot.status === 'playing' && game.phase === 'PLAYING' && !game.finished && !snapshot.round_review} height={tableHeight - 12} detailedStats centerStatus={<><Text numberOfLines={2} style={[styles.meta, { textAlign: 'center' }]}>{ui('callbreak.summary_round', { round: deal.deal_number, total: snapshot.practiceDeals ?? 5 })}{'\n'}{ui('callbreak.summary_hand', { hand: trick?.trick_number ?? Math.min(deal.tricks_completed + 1, deal.tricks_required), total: deal.tricks_required })}</Text><Text accessibilityLiveRegion="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{game.turn.player_id ? ui('common.player_s_turn', { player: playerName(game.turn.player_id) }) : ui('callbreak.current_trick')}</Text></>} showScores={game.phase === 'BIDDING' || game.phase === 'PLAYING'} compact={mobile && screenHeight < 760} centerControl={ended ? endedNotice : preparation || showDealerNotice ? <View style={{gap:8,alignItems:'center'}}>
         {showDealerNotice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{ui('callbreak.selected_dealer',{player:playerName(deal.dealer)})}</Text>}
         {preparation}
       </View> : null} width={width} players={players} dealerId={String(deal.dealer)} viewerId={snapshot.your_player_id ? String(snapshot.your_player_id) : ''}
@@ -225,7 +228,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
         </View>)}
       </View>}
     </View>}
-    {handAvailable && <MobileGameHand draggingCard={draggingCard} cue={gameAttention(snapshot)} fitContent docked overlay onCollapsedHeight={setCollapsedHandHeight} desktopDrawer mobile={mobile} game="callbreak" keepMounted cardCount={mine?.hand.length || 0}
+    {handAvailable && <MobileGameHand draggingCard={draggingCard} cue={gameAttention(snapshot)} fitContent docked overlay onCollapsedHeight={cards.open ? undefined : setCollapsedHandHeight} desktopDrawer mobile={mobile} game="callbreak" keepMounted cardCount={mine?.hand.length || 0}
       idleLabel={!isTurn && game.turn.player_id != null ? ui("common.player_s_turn", {player: playerName(game.turn.player_id)}) : undefined}
       open={cards.open} onToggle={() => { stats.close(); cards.toggle(); }} myTurn={isTurn}
       attention={isTurn || !!mine?.can_accept_hand || !!mine?.can_claim_redeal}

@@ -8,11 +8,16 @@ test('upward throw needs deliberate distance and direction, or a strong flick',(
 test('full hands fit arc and grid stages on small phones without scrolling',()=>{
  for(const [width,height] of [[280,568],[280,740],[350,844],[960,900]])for(const count of [1,10,13]){
   const l=callBreakCardArea(width,height,count),half=l.spread*Math.PI/360;
-  const fanWidth=2*(l.cardHeight*Math.sin(half)+l.cardWidth/2+7);
+  const fanWidth=2*(l.cardHeight*Math.sin(half)+l.cardWidth/2*Math.cos(half)+l.baseOffset);
   assert.ok(fanWidth<=width,`${width}/${count}: arc fits horizontally`);
-  assert.ok(14+l.cardHeight+l.cardWidth/2*Math.sin(half)<=l.stageHeight,'arc fits vertically');
+  assert.ok(l.arcTop+l.cardHeight+l.cardWidth/2*Math.sin(half)<=l.stageHeight,'arc fits vertically');
   const rows=Math.ceil(count/l.columns);
   assert.ok(rows*l.gridHeight+(rows-1)*5<=l.stageHeight,'grid fits vertically');
   assert.ok(l.columns*l.gridWidth+(l.columns-1)*5<=width,'grid fits horizontally');
  }
+});
+test('portrait phones give a full fan more height and separation',()=>{
+ const l=callBreakCardArea(366,844,13);
+ assert.ok(l.stageHeight>220&&l.cardHeight>155);
+ assert.ok(l.spread>100&&l.baseOffset>7);
 });

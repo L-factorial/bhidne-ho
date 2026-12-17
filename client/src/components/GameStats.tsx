@@ -49,7 +49,7 @@ export function GameStats({ snapshot, onToolbarHeight, open, onOpen, onClose, ch
       </View>
       <GameSessionClock snapshot={snapshot} />
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-end' }}>
-      {!snapshot.public_play ? <TableSummary snapshot={snapshot} onOpen={onClose}/> :
+      {!snapshot.practice && !snapshot.public_play ? <TableSummary snapshot={snapshot} onOpen={onClose}/> :
         snapshot.rating_change != null && snapshot.rating != null ?
           <Text style={{color:c.accent,fontFamily:fonts.medium}}>
             {ui('rooms.rating')} {snapshot.rating} ({snapshot.rating_change>0?'+':''}{snapshot.rating_change})

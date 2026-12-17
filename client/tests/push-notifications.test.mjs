@@ -64,3 +64,14 @@ test('direct chat notification routes are bound to the recipient and validated s
  assert.equal(notificationTarget(data,'user-other'),null);
  assert.equal(notificationTarget({...data,other_user_id:'bad'},'user-me'),null);
 });
+
+test('foreground public offers and starts allow only the intended account with an empty room',()=>{
+  for (const kind of ['marriage_match_offer','callbreak_match_offer','public_match_started']){
+    const alert={type:'bhidne_notification',user_id:'user-alice',kind,room_id:''};
+    assert.deepEqual(notificationTarget(alert,'user-alice'),{roomId:''});
+    assert.equal(notificationTarget(alert,'user-bob'),null);
+    assert.equal(notificationTarget({...alert,match_id:'../bad'},'user-alice'),null);
+    assert.equal(notificationTarget({...alert,type:'other'},'user-alice'),null);
+  }
+  assert.equal(notificationTarget({...data,room_id:'',kind:'game_invitation'},'user-alice'),null);
+});

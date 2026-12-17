@@ -22,8 +22,8 @@ import { useTranslation } from 'react-i18next';
 
 export const GameRoomNameContext = createContext('');
 
-export function GameTableHeader({ publicPlay, finished, title, tableName, path, game, roomId, matchId, onBack, endControl, children, mobileTestIds = false, compact = false, drawerMetadata, showShare = false }: {
-  publicPlay?: boolean; finished?: boolean; tableName?: string; title: string; path?: string; game: string; roomId?: string; matchId?: string; onBack: () => void; endControl?: ReactNode;
+export function GameTableHeader({ practice, publicPlay, finished, title, tableName, path, game, roomId, matchId, onBack, endControl, children, mobileTestIds = false, compact = false, drawerMetadata, showShare = false }: {
+  practice?: boolean; publicPlay?: boolean; finished?: boolean; tableName?: string; title: string; path?: string; game: string; roomId?: string; matchId?: string; onBack: () => void; endControl?: ReactNode;
   children?: ReactNode | ((closeMenu: () => void) => ReactNode);
   mobileTestIds?: boolean; compact?: boolean; drawerMetadata?: ReactNode; showShare?: boolean;
 }) {
@@ -67,12 +67,12 @@ export function GameTableHeader({ publicPlay, finished, title, tableName, path, 
       </View>
       <View testID={`${game}-header-location`} style={{flex:1,minWidth:0,alignItems:'center'}}>
         <Text numberOfLines={1} accessibilityRole="header" style={{fontFamily:fonts.medium,fontSize:small?16:20,color:colors.text}}>{title}</Text>
-        <Text numberOfLines={1} style={{fontFamily:fonts.body,fontSize:11,color:colors.textMuted}}>{publicPlay ? ui('rooms.public_play') : tableHeaderLocation(roomName, tableName || (roomName ? title : ''), path)}</Text>
+        <Text numberOfLines={1} style={{fontFamily:fonts.body,fontSize:11,color:colors.textMuted}}>{practice ? ui('rooms.bot_practice') : publicPlay ? ui('rooms.public_play') : tableHeaderLocation(roomName, tableName || (roomName ? title : ''), path)}</Text>
       </View>
       <View style={{flexShrink:0,flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:4,minWidth:88}}>
-      <Pressable accessibilityRole="button" accessibilityLabel={publicPlay ? ui(finished ? 'rooms.back_to_public_play' : 'rooms.public_leave') : t('common.backToLobby')} onPress={onBack}
+      <Pressable accessibilityRole="button" accessibilityLabel={practice ? ui('rooms.practice_pause') : publicPlay ? ui(finished ? 'rooms.back_to_public_play' : 'rooms.public_leave') : t('common.backToLobby')} onPress={onBack}
         style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.medium, backgroundColor: pressed ? colors.surfaceRaised : 'transparent' })}>
-        <Ionicons name="arrow-back" size={22} color={colors.text} />
+        <Ionicons name={practice ? 'pause' : 'arrow-back'} size={22} color={colors.text} />
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={publicPlay ? ui('rooms.public_game_menu') : t('common.tableMenu')} accessibilityState={{ expanded: open }} onPress={() => setOpen(v => !v)}
         style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft, borderRadius: radii.medium }}>

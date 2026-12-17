@@ -14,10 +14,12 @@ import {PublicMatch} from './PublicMatch';
 import {ActivityLine} from './ActivityLine';
 import {PublicLeaderboard} from './PublicLeaderboard';
 
-export function PublicPlay({session, viewing, onOpen, onBack}: {
+export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
+  practiceAlerts?: import('../practice/alerts').PracticeAlerts;
   session: Session; viewing: boolean; onOpen: () => void; onBack: () => void;
 }) {
   const {state, send, error, rejected, busy, expires} = usePublicPlay(session, viewing);
+  useEffect(()=>{practiceAlerts?.publicState(state,expires);},[practiceAlerts,state,expires]);
   const [now, setNow] = useState(Date.now);
   const status = state?.status;
   const [joining, setJoining] = useState<PublicGame>();

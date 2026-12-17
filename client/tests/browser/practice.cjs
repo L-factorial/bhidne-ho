@@ -1,0 +1,108 @@
+// Run against a local web export. Guests must not make gameplay requests.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const errors = [],
+      calls = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('request', (r) => {
+      if (['fetch', 'xhr', 'websocket'].includes(r.resourceType()) && !r.url().includes('/assets/'))
+        calls.push(r.url());
+    });
+    page.setDefaultTimeout(7000);
+    await page.addInitScript(() => localStorage.setItem('bhidne.language', 'en'));
+    const id = (x) => page.getByTestId(x);
+    const tap = (x) => id(x).click();
+    const config = async () => {
+      await page.getByLabel('Table menu', { exact: true }).click();
+      await page.getByLabel('Game Config', { exact: true }).click();
+      await id('practice-config').waitFor();
+    };
+    const pause = () => page.getByLabel('Pause practice', { exact: true }).click();
+    const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')));
+    await page.goto(site);
+    await tap('guest-practice');
+    await tap('practice-marriage');
+    await tap('practice-count-2');
+    await tap('practice-start');
+    await id('marriage-play-viewport').waitFor();
+    assert.equal(await page.getByText('Table summary', { exact: true }).count(), 0);
+    await id('marriage-player-1').getByTestId('player-avatar-image').waitFor();
+    await config();
+    await tap('practice-speed-fast');
+    await tap('practice-level-hard');
+    await tap('practice-done');
+    await tap('marriage-stock-spot');
+    await page
+      .getByTestId(/^marriage-hand-card-/)
+      .first()
+      .click();
+    await tap('marriage-discard-action');
+    await id('marriage-stock-spot').waitFor();
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.marriage.revision >= 5
+    );
+    await pause();
+    const saved = (await save()).saved.marriage;
+    assert.equal(saved.round.config.speed, 'fast');
+    assert.equal(saved.round.difficulty, 'hard');
+    assert.equal(saved.round.turn, 0);
+    assert.equal(saved.round.seats[0].hand.length, 21);
+    await tap('practice-exit');
+    await page.reload();
+    await tap('guest-practice');
+    await tap('practice-marriage');
+    await tap('practice-resume');
+    await id('marriage-stock-spot').waitFor();
+    assert.deepEqual((await save()).saved.marriage, saved);
+    await pause();
+    await tap('practice-change');
+    await tap('practice-callbreak');
+    await tap('practice-settings');
+    await tap('practice-deals-3');
+    await tap('practice-speed-fast');
+    await tap('practice-done');
+    await tap('practice-start');
+    await config();
+    assert.equal(await id('practice-deals-1').count(), 0);
+    assert.equal((await save()).saved.callbreak.round.config.deals, 3);
+    await tap('practice-done');
+    await page.getByText('Flip all', { exact: true }).click();
+    await page.getByLabel('Bid', { exact: true }).click();
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.callbreak.round.bids.length === 4
+    );
+    await page
+      .getByTestId(/^callbreak-hand-card-/)
+      .last()
+      .click();
+    await page.getByLabel('Play selected card', { exact: true }).click();
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.callbreak.round.history.length === 1
+    );
+    await pause();
+    await tap('practice-change');
+    await tap('practice-flush');
+    await tap('practice-count-2');
+    await tap('practice-start');
+    await config();
+    await tap('practice-done');
+    await page.getByText('See cards', { exact: true }).click();
+    await page.getByText('Fold', { exact: true }).click();
+    await id('flush-fold-confirmation').getByText('Confirm fold', { exact: true }).click();
+    await id('practice-again').waitFor();
+    assert.equal((await save()).stats.flush.played, 1);
+    assert.equal((await save()).saved.flush, undefined);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(calls, []);
+    await tap('practice-online');
+    await id('guest-practice').waitFor({ state: 'hidden' });
+    console.log('Passed guest practice, bot turns, resume, completion and sign-in');
+  } finally {
+    await browser.close();
+  }
+})();

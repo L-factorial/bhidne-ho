@@ -16,7 +16,7 @@ function LobbyCardFan() {
   </View>;
 }
 
-export function PlayModePicker({onFind, onFriends}: {onFind: () => void; onFriends: () => void}) {
+export function PlayModePicker({onFind, onFriends, onPractice}: {onPractice: () => void; onFind: () => void; onFriends: () => void}) {
   const {colors: c} = useTheme();
   const [heights, setHeights] = useState<Record<string, number>>({});
   const padding = 16;
@@ -31,7 +31,9 @@ export function PlayModePicker({onFind, onFriends}: {onFind: () => void; onFrien
     {id: 'find-players', icon: 'globe-outline', label: ui('rooms.public_play'),
       description: ui('rooms.public_play_description'), onPress: onFind},
     {id: 'play-with-friends', icon: 'people-outline', label: ui('rooms.play_with_family'),
-      description: ui('rooms.create_or_join'), onPress: onFriends},
+      description: ui('rooms.friends_play_description'), onPress: onFriends},
+    {id: 'practice-bots', icon: 'hardware-chip-outline', label: ui('rooms.bot_practice'),
+      description: ui('rooms.practice_detail'), onPress: onPractice},
   ] as const;
   return <View testID="play-modes" style={{width: '100%', maxWidth: 560, flexGrow: 1, justifyContent: 'center', alignSelf: 'center', paddingVertical: 20, gap: 16}}>
     <LobbyCardFan/>
@@ -51,13 +53,5 @@ export function PlayModePicker({onFind, onFriends}: {onFind: () => void; onFrien
         <Ionicons name="chevron-forward" size={22} color={c.text} accessible={false}/>
       </Pressable>
     ))}
-    <View testID="practice-bots" accessible aria-disabled={true} accessibilityRole="button" accessibilityState={{disabled: true}}
-      style={[card, {borderColor: c.borderSubtle}]}>
-      <Ionicons name="hardware-chip-outline" size={32} color={c.textMuted} accessible={false}/>
-      <View style={{flex: 1, gap: 4}}>
-        <Text style={{...title, color: c.textMuted}}>{ui('rooms.quick_play')}</Text>
-        <Text style={detail}>{ui('rooms.bot_practice')}</Text>
-      </View>
-    </View>
   </View>;
 }

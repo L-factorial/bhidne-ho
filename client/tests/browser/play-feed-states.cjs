@@ -47,7 +47,16 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
    assert.equal(pub.height,friends.height,'Public Play and Friends & Family should have equal height');
   };
   await checkModeSizes();
-  assert.equal(await page.getByTestId('practice-bots').isDisabled(),true);
+  await page.getByTestId('practice-bots').click();
+  await page.getByTestId('practice-callbreak').click();
+  await page.getByTestId('practice-start').click();
+  await page.getByTestId('callbreak-play-viewport').waitFor();
+  await page.getByLabel('Pause practice',{exact:true}).click();
+  await page.getByTestId('practice-exit').click();
+  await page.waitForFunction(()=>!!localStorage.getItem('bhidne.practice.v1.account.u0'));
+  assert.equal(await page.evaluate(()=>localStorage.getItem('bhidne.practice.v1.guest')),null);
+  await page.getByTestId('practice').waitFor({state:'hidden'});
+  await modes.waitFor();
   assert.ok(await modes.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
   const fan=page.getByTestId('lobby-card-fan');
   await page.waitForFunction(()=>{

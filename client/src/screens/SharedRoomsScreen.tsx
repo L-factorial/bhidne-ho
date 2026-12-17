@@ -1,4 +1,5 @@
 import {PublicPlay} from '../components/PublicPlay';
+import {Practice} from '../practice/Practice';
 import {PlayModePicker} from '../components/PlayModePicker';
 import {RetainedLobbyTab} from '../components/RetainedLobbyTab';
 import {diagnostic} from '../diagnostics/events';
@@ -52,7 +53,8 @@ import { readJoinTarget, roomInvitationCode, type Invitation } from '../multipla
 import { AppHeader, HeaderProfileContext } from '../components/AppHeader';
 import { HeaderAction } from '../components/HeaderAction';
 import { NotificationBell } from '../components/NotificationBell';
-import { useEffect, useRef, useState } from 'react';
+import {PracticeAlerts} from '../practice/alerts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {Pressable, StyleSheet, TextInput, useWindowDimensions, View} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileScreen } from './ProfileScreen';
@@ -158,6 +160,9 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
       .catch(() => { /* Keep the lobby usable if the optional greeting cannot load. */ });
     return () => controller.abort();
   }, [session?.user_id, session?.token, expired, room?.room_id]);
+  const practiceAlerts=useMemo(()=>new PracticeAlerts(),[session?.token,session?.user_id]);
+  const [practice,setPractice]=useState(false);
+  useEffect(()=>{setPractice(false);},[session?.user_id,expired,invitation?.eventId]);
   const greetingName = greetingIdentity?.user_id === session?.user_id
     ? greetingIdentity?.display_name?.trim() || greetingIdentity?.username?.trim() : '';
 
@@ -366,7 +371,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   }]}>
     <View style={[styles.content, modePicker && {flexGrow: 1}, !session && {maxWidth: 460}, room && { flexGrow: 1, maxWidth: 760 }]}>
       {session && !expired && <SignupVerification key={session.token} session={session} />}
-      <AppHeader logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired && !publicPlay ? <NotificationBell session={session} onOpenActivity={target=>{
+      <AppHeader logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired && !publicPlay ? <NotificationBell practiceAlerts={practiceAlerts} session={session} onOpenActivity={target=>{
         setCodeInvitation(target);
       }} onOpenTable={invited => {
         setLinkedMatch(invited.match_id);
@@ -489,11 +494,18 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
           {roomPanel === 'ledger' && <RoomLedger roomId={room.room_id} session={session} embedded target={ledgerTarget} />}
         </RoomSheet>}
       </> : <>
-        {session && !expired && !invitation && <PublicPlay key={session.token} session={session} viewing={publicPlay}
+        {session && !expired && !invitation && <PublicPlay practiceAlerts={practiceAlerts} key={session.token} session={session} viewing={publicPlay}
           onOpen={() => setLobbyTab('find')} onBack={() => setLobbyTab('home')} />}
         {session && !expired && lobbyTab === 'home' && <>
           {resumeCards}
-          <PlayModePicker onFind={() => setLobbyTab('find')} onFriends={() => setLobbyTab('games')} />
+          {practice && <Practice key={session.token} userId={session.user_id} name={greetingName}
+            avatar={greetingIdentity?.user_id === session.user_id ? greetingIdentity.avatar_url : undefined} onExit={()=>setPractice(false)}
+            online={{feed:practiceAlerts,open:target=>{
+              setPractice(false);
+              if(target)setCodeInvitation(target);
+              else setLobbyTab('find');
+            }}} />}
+          <PlayModePicker onPractice={()=>setPractice(true)} onFind={() => setLobbyTab('find')} onFriends={() => setLobbyTab('games')} />
         </>}
         {session && !expired && (lobbyTab === 'games' || lobbyTab === 'rooms' || lobbyTab === 'createJoin') && <View style={styles.hero}>
           <View style={{flexDirection: 'row', alignItems: 'center'}}>
