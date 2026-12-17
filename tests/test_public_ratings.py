@@ -80,3 +80,14 @@ async def test_callbreak_finalization_uses_original_accounts(database):
     assert (await standings(pool,players[0],'callbreak','all'))['me']['rating'] == 985
     assert (await pool.execute('SELECT count(*),sum(delta_milli) FROM public_rating_results')).rows == [(4,0)]
     assert (await service.state(players[2]))['snapshot']['rating'] > 985
+
+
+def test_hatterika_placement_ties_and_table_size():
+    for scores, expected in [
+        ([27, 13], [15000, -15000]),
+        ([20, 20, 0], [7500, 7500, -15000]),
+        ([23, 12, 4, 4, -3], [15000, 7500, -3750, -3750, -15000]),
+    ]:
+        ratings = dict.fromkeys(range(len(scores)), START)
+        winners = {i for i, score in enumerate(scores) if score == max(scores)}
+        assert list(deltas('hatterika', ratings, scores, winners, set(), {}).values()) == expected

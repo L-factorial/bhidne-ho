@@ -124,6 +124,7 @@ export function PublicLeaderboard({session, onBack}: {session: Session; onBack: 
           <Text style={{color:c.textMuted,textAlign:'center'}}>{ui('rooms.rankings_help',{game:gameLabel(game),required:board.qualifying_games})}</Text>
         </View>}
       </View>
+      {game==='hatterika' && <Text style={{color:c.textMuted}}>{ui('hatterika.ranking')}</Text>}
     </>}
     <Pressable accessibilityRole="button" onPress={onBack}
       style={({pressed}) => ({minHeight: 50, padding: 12, justifyContent: 'center', alignItems: 'center',

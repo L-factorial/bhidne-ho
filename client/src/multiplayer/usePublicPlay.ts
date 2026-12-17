@@ -5,7 +5,11 @@ import {ApiError, sharedRequest} from './api';
 import type {PublicGame} from './publicGames';
 import type {Session} from './session';
 
+export type PublicHatterikaTable = import('../hatterika/table').Table & {
+  me: string; rating?: number; rating_change?: number; remaining_ms?: number; public_misses: number;
+};
 type PublicState = {
+  hatterika?: PublicHatterikaTable;
   status: 'idle'|'queued'|'offered'|'confirmed'|'cooldown'|'starting'|'playing'|'finished'|'abandoned';
   waiting?: Partial<Record<PublicGame, number>>;
   nickname?: string; game?: PublicGame; request_id?: string; offer_id?: string; seconds?: number;

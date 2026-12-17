@@ -1,7 +1,7 @@
 // Editable English rooms copy. Keep keys and {{placeholders}} in sync with the other locale.
 export default {
   "game_alerts_help": "Match confirmations use game action notifications on supported devices.",
-  "public_play_description": "Find opponents for Marriage or Call Break.",
+  "public_play_description": "Find opponents for Marriage, Call Break or Hatterika!",
   "explore_public_play": "Find players",
   "public_nickname": "Choose a nickname",
   "public_nickname_help": "Other {{game}} players will see this name for this match. Avoid your real name or contact details.",

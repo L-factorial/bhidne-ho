@@ -1,0 +1,683 @@
+import { useState } from 'react';
+import { Animated, Pressable, View, ScrollView } from 'react-native';
+import { AppText as Text } from '../components/AppText';
+import { TableSurface } from '../components/TableSurface';
+import { PlayerAvatar } from '../components/PlayerAvatar';
+import { CardBack } from '../components/CardBack';
+import { HandAreaBar } from '../components/HandAreaBar';
+import { RoomSheet } from '../components/RoomSheet';
+import { RoundResultsTable } from '../components/RoundResultsTable';
+import { fonts, useTheme } from '../theme';
+import { ui } from '../i18n/copy';
+import { calloutStart, cancelledBids, roundTiming, tween, type Playback } from './roundPlayback';
+import { signed, type Table, type Player, type Reveal } from './table';
+
+export function Button({
+  label,
+  onPress,
+  primary = false,
+  disabled = false,
+}: {
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  const { colors: c } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      accessibilityState={{ disabled }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        backgroundColor: primary ? c.coin : c.surfaceRaised,
+        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+        borderRadius: 12,
+        minHeight: 44,
+        paddingHorizontal: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: primary ? c.coinBorder : c.border,
+      })}
+    >
+      <Text style={{ fontFamily: fonts.medium, color: primary ? c.onCoin : c.text }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function name(p: Player, me: string) {
+  return p.id === me ? ui('common.you') : p.bot ? ui('hatterika.bot', { number: p.name }) : p.name;
+}
+export function Summary({
+  table: t,
+  me,
+  totals,
+  close,
+}: {
+  table: Table;
+  me: string;
+  totals: boolean;
+  close: () => void;
+}) {
+  const { colors: c } = useTheme();
+  const game = ui('common.table_game_number', { number: t.games });
+  const columns =
+    totals && t.games ? [ui('hatterika.previous'), game, ui('hatterika.total')] : [ui('hatterika.points')];
+  return (
+    <RoomSheet
+      visible
+      title={ui(totals ? 'common.table_summary' : 'common.game_stats')}
+      onClose={close}
+      testID={totals ? 'table-summary' : 'game-summary'}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Text style={{ color: c.text, fontFamily: fonts.medium }}>
+          {ui(totals ? 'hatterika.games' : 'hatterika.rounds')}
+        </Text>
+        <Text style={{ color: c.accent }}>{totals ? t.games : t.rounds.length + ' / 15'}</Text>
+      </View>
+      <RoundResultsTable
+        compact
+        compactPlayerNames
+        numericAlign="right"
+        title=""
+        columns={columns}
+        columnWidth={columns.length === 3 ? 72 : undefined}
+        rows={t.players.map((p) => ({
+          id: p.id,
+          name: name(p, me),
+          avatarUrl: p.avatar ?? undefined,
+          own: p.id === me,
+          values: (totals ? (t.games ? [p.total - p.last, p.last, p.total] : [p.total]) : [p.points]).map(
+            (amount) => ({ text: signed(amount), amount })
+          ),
+        }))}
+      />
+    </RoomSheet>
+  );
+}
+
+const positions: Record<number, number[][]> = {
+  1: [[50, 84]],
+  2: [
+    [50, 84],
+    [50, 15],
+  ],
+  3: [
+    [50, 84],
+    [29, 18],
+    [71, 18],
+  ],
+  4: [
+    [50, 84],
+    [16, 50],
+    [50, 15],
+    [84, 50],
+  ],
+  5: [
+    [50, 84],
+    [16, 51],
+    [32, 16],
+    [68, 16],
+    [84, 51],
+  ],
+};
+
+function BidSlot({
+  player,
+  bid,
+  cancelled,
+  highlight,
+  me,
+}: {
+  player: Player;
+  bid?: number;
+  cancelled: boolean;
+  highlight?: string;
+  me: string;
+}) {
+  const { colors: c } = useTheme();
+  const state = bid !== undefined ? 'revealed' : player.locked ? 'locked' : 'empty';
+  const status =
+    bid !== undefined ? String(bid) : ui(player.locked ? 'hatterika.locked' : 'hatterika.pending');
+  return (
+    <View
+      testID={'hatterika-slot-' + state}
+      accessible
+      accessibilityLabel={name(player, me) + ', ' + status}
+      style={{
+        width: 40,
+        height: 56,
+        borderRadius: 7,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: highlight ? 3 : state === 'empty' ? 2 : 1,
+        borderColor: highlight ?? (state === 'empty' ? c.border : c.cardBorder),
+        backgroundColor: bid !== undefined ? c.cardFace : 'transparent',
+      }}
+    >
+      {bid !== undefined ? (
+        <Text
+          style={{
+            fontSize: 21,
+            fontFamily: fonts.editorial,
+            color: cancelled ? c.cardRed : c.cardInk,
+            textDecorationLine: cancelled ? 'line-through' : 'none',
+          }}
+        >
+          {bid}
+        </Text>
+      ) : player.locked ? (
+        <CardBack />
+      ) : null}
+    </View>
+  );
+}
+
+function ScoringCard({ value }: { value: number }) {
+  const { colors: c } = useTheme();
+  return (
+    <View
+      testID="hatterika-score-card"
+      style={{
+        width: 62,
+        height: 85,
+        borderRadius: 9,
+        borderColor: c.tableTrim,
+        borderWidth: 2,
+        backgroundColor: c.cardFace,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ fontSize: 28, color: value < 0 ? c.cardRed : c.cardInk, fontFamily: fonts.editorial }}>
+        {signed(value)}
+      </Text>
+    </View>
+  );
+}
+
+function BidFace({ card, chosen = false }: { card: number; chosen?: boolean }) {
+  const { colors: c } = useTheme();
+  return (
+    <View
+      style={{
+        width: 44,
+        height: 66,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: c.cardFace,
+        borderWidth: chosen ? 3 : 1,
+        borderColor: chosen ? c.cardRed : c.cardBorder,
+        borderRadius: 9,
+      }}
+    >
+      <Text style={{ fontFamily: fonts.editorial, color: chosen ? c.cardRed : c.cardInk, fontSize: 21 }}>
+        {card}
+      </Text>
+    </View>
+  );
+}
+
+export function Board({
+  table: t,
+  me,
+  reveal,
+  playback,
+}: {
+  table: Table;
+  me: string;
+  reveal?: Reveal;
+  playback?: Playback;
+}) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const { motion, stage } = playback ?? {};
+  const decided = !stage || stage === 'decision' || stage === 'result';
+  const landed = !stage || stage === 'result';
+  const { colors: c } = useTheme();
+  const start = Math.max(
+    t.players.findIndex((p) => p.id === me),
+    0
+  );
+  const players = t.players.slice(start).concat(t.players.slice(0, start));
+  const value = reveal?.value ?? (t.card ?? 0) + t.carry;
+  const recipient = players.find((p) => p.id === reveal?.recipient);
+  const outcomeColor = value > 0 ? c.success : c.danger;
+  const rule = ui(value > 0 ? 'hatterika.high' : value < 0 ? 'hatterika.low' : 'hatterika.zero');
+  const duplicates = cancelledBids(reveal);
+  const timing = roundTiming(duplicates.size > 0);
+  const note = !decided
+    ? rule
+    : recipient
+    ? name(recipient, me) + ' ' + signed(value)
+    : !value
+    ? ui('hatterika.zero')
+    : reveal
+    ? t.finished
+      ? ui('hatterika.discard')
+      : ui('hatterika.carry', { points: signed(value) })
+    : rule;
+  const text = { fontFamily: fonts.medium, color: c.text, fontSize: 13, textAlign: 'center' as const };
+  const message =
+    stage === 'backs' || stage === 'faces'
+      ? ui('hatterika.revealing')
+      : stage === 'callout'
+      ? ui('hatterika.callout')
+      : stage === 'clashes' && duplicates.size
+      ? ui('hatterika.clash') + ' · ' + [...duplicates].join(', ')
+      : !decided
+      ? rule
+      : recipient
+      ? ui(value > 0 ? 'hatterika.gain' : 'hatterika.loss', {
+          name: name(recipient, me),
+          amount: Math.abs(value),
+        })
+      : !value
+      ? ui('hatterika.no_score')
+      : t.finished
+      ? ui('hatterika.discarded')
+      : ui('hatterika.all_clash') + ' · ' + note;
+  const [targetX, targetY] = recipient ? positions[players.length][players.indexOf(recipient)] : [50, 50];
+  const dx = (targetX / 100 - 0.5) * size.width;
+  const dy = (targetY / 100 - 0.5) * size.height;
+  // The motion is purely presentational. The server alone picks the recipient.
+  const flight =
+    motion && recipient
+      ? {
+          opacity: tween(motion, [timing.land - 160, timing.land], [1, 0]),
+          transform: [
+            { translateX: tween(motion, [timing.fly, timing.fly + 450, timing.land], [0, dx * 0.55, dx]) },
+            {
+              translateY: tween(motion, [timing.fly, timing.fly + 450, timing.land], [0, dy * 0.55 - 28, dy]),
+            },
+            { scale: tween(motion, [timing.decide, timing.fly, timing.land], [1, 1.1, 0.42]) },
+          ],
+        }
+      : undefined;
+  return (
+    <>
+      <View
+        onLayout={({
+          nativeEvent: {
+            layout: { width, height },
+          },
+        }) => setSize({ width, height })}
+        style={{
+          width: '100%',
+          flex: 1,
+          minHeight: 440,
+          maxWidth: 620,
+          alignSelf: 'center',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <TableSurface game="hatterika" />
+        {players.map((p, i) => {
+          const [x, y] = positions[players.length][i];
+          const bid = stage === 'backs' ? undefined : reveal?.bids[p.id];
+          const cancelled = bid !== undefined && stage !== 'faces' && duplicates.has(bid);
+          const receives = p === recipient && decided;
+          const points = p === recipient && !landed ? p.points - value : p.points;
+          const pulse =
+            motion && receives
+              ? tween(
+                  motion,
+                  [
+                    timing.decide,
+                    timing.decide + 300,
+                    timing.fly,
+                    timing.land,
+                    timing.land + 250,
+                    timing.end,
+                  ],
+                  [1, 1.15, 1, 1, 1.15, 1]
+                )
+              : 1;
+          // Place the slot on the edge of each seat facing the scoring card.
+          const side = x === 16 || x === 84;
+          const hasSlot = t.card !== null || !!reveal;
+          const horizontal = side && hasSlot;
+          return (
+            <View
+              key={p.id}
+              style={{
+                position: 'absolute',
+                left: horizontal ? (x < 50 ? '1%' : '65%') : `${x - 14}%`,
+                width: horizontal ? '34%' : '28%',
+                top: `${y - 12}%`,
+                height: '24%',
+                flexDirection: horizontal
+                  ? x < 50
+                    ? 'row'
+                    : 'row-reverse'
+                  : i === 0
+                  ? 'column-reverse'
+                  : 'column',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <View
+                style={{ alignItems: 'center', gap: 3, maxWidth: '100%', ...(horizontal ? { flex: 1 } : {}) }}
+              >
+                <Animated.View
+                  style={{
+                    borderRadius: 30,
+                    borderWidth: 2,
+                    transform: [{ scale: pulse }],
+                    borderColor: receives ? outcomeColor : p.id === me ? c.accent : c.borderSubtle,
+                    ...(receives ? { boxShadow: '0 0 12px ' + outcomeColor } : {}),
+                  }}
+                >
+                  <PlayerAvatar size={36} uri={p.avatar ?? undefined} />
+                </Animated.View>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    backgroundColor: c.surface,
+                    borderRadius: 7,
+                    paddingHorizontal: 5,
+                    paddingVertical: 2,
+                    gap: 4,
+                  }}
+                >
+                  <Text numberOfLines={1} style={[text, { flexShrink: 1 }]}>
+                    {name(p, me)}
+                  </Text>
+                  <Text
+                    testID={'hatterika-points-' + p.id}
+                    style={[
+                      text,
+                      { color: receives && landed ? outcomeColor : points < 0 ? c.danger : c.text },
+                    ]}
+                  >
+                    {signed(points)}
+                  </Text>
+                </View>
+              </View>
+              {hasSlot && (
+                <Animated.View
+                  testID={cancelled ? 'hatterika-cancelled' : receives ? 'hatterika-deciding-bid' : undefined}
+                  style={{
+                    opacity: cancelled ? 0.6 : 1,
+                    transform: motion
+                      ? [
+                          { scaleX: tween(motion, [100, timing.flip, timing.flip + 350], [1, 0.02, 1]) },
+                          {
+                            translateX: cancelled
+                              ? tween(
+                                  motion,
+                                  [
+                                    timing.cancel,
+                                    timing.cancel + 90,
+                                    timing.cancel + 180,
+                                    timing.cancel + 270,
+                                  ],
+                                  [0, -4, 4, 0]
+                                )
+                              : 0,
+                          },
+                          { scale: pulse },
+                        ]
+                      : [],
+                  }}
+                >
+                  <BidSlot
+                    player={stage === 'backs' ? { ...p, locked: true } : p}
+                    me={me}
+                    bid={bid}
+                    cancelled={cancelled}
+                    highlight={receives ? outcomeColor : undefined}
+                  />
+                </Animated.View>
+              )}
+            </View>
+          );
+        })}
+        {t.card !== null || reveal ? (
+          <View style={{ width: players.length >= 4 ? '28%' : '40%', alignItems: 'center', gap: 4 }}>
+            <Text style={text}>{ui('hatterika.round', { number: t.rounds.length + (reveal ? 0 : 1) })}</Text>
+            <Animated.View testID={playback && recipient ? 'hatterika-flight' : undefined} style={flight}>
+              <ScoringCard value={value} />
+            </Animated.View>
+            {stage === 'result' && recipient && motion && (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 32,
+                  height: 62,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontFamily: fonts.editorial, fontSize: 30, color: outcomeColor }}>
+                  {signed(value)}
+                </Text>
+              </View>
+            )}
+            {!reveal && !!t.carry && (
+              <Text style={text}>
+                {signed(t.carry)} {signed(t.card!)}
+              </Text>
+            )}
+            <Text style={text} numberOfLines={2}>
+              {note}
+            </Text>
+          </View>
+        ) : (
+          <Text style={[text, { maxWidth: '40%' }]}>{ui('hatterika.seats')}</Text>
+        )}
+      </View>
+      {playback && (
+        <View
+          testID={'hatterika-round-' + stage}
+          style={{
+            minHeight: 72,
+            justifyContent: 'center',
+            backgroundColor: c.surface,
+            padding: 10,
+            borderTopWidth: 1,
+            borderColor: c.tableTrim,
+          }}
+        >
+          <Animated.View
+            style={
+              stage === 'callout' && motion
+                ? {
+                    transform: [
+                      {
+                        scale: tween(
+                          motion,
+                          [calloutStart, calloutStart + 200, calloutStart + 350],
+                          [0.8, 1.1, 1]
+                        ),
+                      },
+                    ],
+                  }
+                : undefined
+            }
+          >
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{
+                fontFamily: fonts.medium,
+                color: decided && recipient ? outcomeColor : c.text,
+                textAlign: 'center',
+                ...(stage === 'callout' && { fontFamily: fonts.editorial, fontSize: 28, color: c.accent }),
+              }}
+            >
+              {message}
+            </Text>
+          </Animated.View>
+        </View>
+      )}
+    </>
+  );
+}
+
+export function Hand({
+  table: t,
+  busy,
+  me,
+  submit,
+}: {
+  table: Table;
+  busy: boolean;
+  me: string;
+  submit: (card: number) => void;
+}) {
+  const [open, setOpen] = useState(false),
+    [selected, select] = useState<number>();
+  const { colors: c } = useTheme();
+  const locked = t.bid !== null;
+  const ownBid = t.bid ?? selected;
+  const net = (t.card ?? 0) + t.carry;
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        bottom: 0,
+        width: '100%',
+        maxHeight: '100%',
+        backgroundColor: c.surface,
+        borderTopLeftRadius: 20,
+        borderTopRightRadius: 20,
+        overflow: 'hidden',
+        borderWidth: 2,
+        borderColor: c.tableTrim,
+      }}
+    >
+      <HandAreaBar
+        open={open}
+        onToggle={() => setOpen(!open)}
+        idleLabel={ui('hatterika.waiting')}
+        cue={
+          locked
+            ? null
+            : {
+                key: `hatterika:${t.match}:${t.rounds.length + 1}`,
+                title: 'common.attention_turn',
+                detail: 'hatterika.choose',
+                required: true,
+                opportunities: [],
+              }
+        }
+      />
+      {open && (
+        <ScrollView testID="hatterika-tray" contentContainerStyle={{ padding: 10, gap: 14 }}>
+          <View style={{ flexDirection: 'row' }}>
+            {t.players.map((p) => (
+              <View key={p.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                <Text numberOfLines={1} style={{ color: c.text }}>
+                  {name(p, me)}
+                </Text>
+                {p.id === me && ownBid !== undefined ? (
+                  <View testID="hatterika-bid-preview">
+                    <BidFace card={ownBid} />
+                  </View>
+                ) : (
+                  <View
+                    testID={p.locked ? 'hatterika-tray-back' : 'hatterika-tray-empty'}
+                    style={{
+                      width: 44,
+                      height: 66,
+                      borderWidth: 1,
+                      borderRadius: 9,
+                      borderColor: c.border,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {p.locked && <CardBack />}
+                  </View>
+                )}
+              </View>
+            ))}
+          </View>
+          {t.card !== null && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
+                backgroundColor: c.surfaceRaised,
+                borderRadius: 12,
+                padding: 8,
+              }}
+            >
+              <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                <Text style={{ color: c.text, fontFamily: fonts.medium, textAlign: 'center' }}>
+                  {ui('hatterika.round', { number: t.rounds.length + 1 })}
+                </Text>
+                {!!t.carry && (
+                  <Text style={{ color: c.textMuted, textAlign: 'center' }}>
+                    {ui('hatterika.carry', { points: signed(t.carry) })}
+                  </Text>
+                )}
+              </View>
+              <ScoringCard value={t.card} />
+              <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                {!!t.carry && (
+                  <Text style={{ color: c.text, fontFamily: fonts.medium }}>
+                    {ui('hatterika.total')} {signed(net)}
+                  </Text>
+                )}
+                <Text style={{ color: c.accent, fontFamily: fonts.medium, textAlign: 'center' }}>
+                  {ui(net === 0 ? 'hatterika.zero' : net > 0 ? 'hatterika.high' : 'hatterika.low')}
+                </Text>
+              </View>
+            </View>
+          )}
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'center',
+              flexWrap: 'wrap',
+              gap: 5,
+              paddingVertical: 9,
+            }}
+          >
+            {t.hand.map((card) => {
+              const chosen = card === ownBid;
+              return (
+                <Pressable
+                  key={card}
+                  testID={'hatterika-card-' + card}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: chosen, disabled: locked || busy }}
+                  disabled={locked || busy}
+                  onPress={() => select(card)}
+                  style={{ transform: [{ translateY: chosen ? -6 : 0 }] }}
+                >
+                  <BidFace card={card} chosen={chosen} />
+                </Pressable>
+              );
+            })}
+          </View>
+          <Button
+            primary
+            disabled={!selected || locked || busy}
+            label={
+              locked
+                ? ui('hatterika.locked')
+                : selected
+                ? ui('hatterika.lock', { card: selected })
+                : ui('hatterika.choose')
+            }
+            onPress={() => {
+              if (selected) {
+                setOpen(false);
+                submit(selected);
+              }
+            }}
+          />
+        </ScrollView>
+      )}
+    </View>
+  );
+}

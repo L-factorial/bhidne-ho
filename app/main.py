@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.auth.service import InMemoryAuthService
 from app.auth.postgres import PostgresAuthService
+from app.hatterika import http as hatterika
 from app.database import Database
 from app.durable_games import DurableCommandRuntime, InMemoryGameStore, PostgresGameStore
 from app.games.echo import EchoCommandTarget, EchoGameEngine
@@ -81,6 +82,7 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
         app.state.presence = PresenceService(rooms)
         app.state.connections = connections
         app.state.database = database
+        app.state.hatterika = hatterika.Tables(database.pool if database else None)
         game_store = (PostgresGameStore(database.pool)
                       if game_runtime_mode == "durable" else InMemoryGameStore())
         app.state.durable_game_runtime = DurableCommandRuntime(game_store)
@@ -170,6 +172,7 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
     app.include_router(room_pokes.router)
     app.include_router(room_chat.router)
     app.include_router(player_profiles.router)
+    app.include_router(hatterika.router)
     app.include_router(test_game_router)
     app.include_router(ledger_router)
     app.include_router(pending_ledger_router)

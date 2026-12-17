@@ -10,6 +10,7 @@ import {AppText as Text} from './AppText';
 import {GameIcon} from './BrandArt';
 import type {Session} from '../multiplayer/session';
 import {publicRequestId, usePublicPlay} from '../multiplayer/usePublicPlay';
+import {PublicHatterika} from './PublicHatterika';
 import {PublicMatch} from './PublicMatch';
 import {ActivityLine} from './ActivityLine';
 import {PublicLeaderboard} from './PublicLeaderboard';
@@ -27,7 +28,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
     if (!viewing || status !== 'idle') setJoining(undefined);
   }, [viewing, status]);
   useEffect(() => {
-    if (!status || status === 'idle' || state?.snapshot) return;
+    if (!status || status === 'idle' || state?.snapshot || state?.hatterika) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
@@ -57,6 +58,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
   if (!viewing) return !status || status==='idle' ? null : <View style={{marginTop:10}}>
     {button(status==='offered' ? ui('rooms.public_offered')+' · '+time : ui('rooms.public_resume'),onOpen)}
   </View>;
+  if (state?.hatterika) return <PublicHatterika key={state.match_id} table={state.hatterika} busy={busy} error={feedback} send={send}/>;
   if (state?.snapshot) return <PublicMatch key={state.match_id} snapshot={state.snapshot} busy={busy} error={feedback} send={send}/>;
 
 
@@ -85,7 +87,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
         {button(ui('rooms.back_to_public_play'),()=>void send('exit',{match_id:state?.match_id}))}
       </>}
       {state && publicGames.filter(game => status==='idle' || game===state.game).map(game => {
-        const capacity = game==='marriage' ? 5 : 4;
+        const capacity = game==='callbreak' ? 4 : 5;
         const count = state.size || state.waiting?.[game] || 0;
         const label = status==='offered' ? ui('rooms.public_offered') : status==='confirmed' ? ui('rooms.public_confirmed')
           : status==='cooldown' ? ui('rooms.public_cooldown') : status==='starting' ? ui('rooms.public_starting') : ui('rooms.public_queued');
@@ -95,7 +97,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
             <GameIcon game={game} size={54}/>
             <View style={{flex:1,gap:4}}>
               <Text accessibilityRole="header" style={{fontSize:22,color:c.text,fontFamily:fonts.editorial}}>{gameLabel(game)}</Text>
-              <Text style={{color:c.textMuted}}>{ui(game==='marriage'?'rooms.public_marriage_players':'rooms.public_callbreak_players')}</Text>
+              <Text style={{color:c.textMuted}}>{ui(game==='hatterika'?'hatterika.seats':game==='marriage'?'rooms.public_marriage_players':'rooms.public_callbreak_players')}</Text>
             </View>
           </View>
           <View style={{flexDirection:'row',gap:6,flexWrap:'wrap',alignItems:'center'}}>

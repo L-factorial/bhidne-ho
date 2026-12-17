@@ -49,6 +49,7 @@ class SharedPlatform:
         from app.push.worker import PushWorker
         self.push = PushService(pool, NativeProviders.from_environment())
         self.push_worker = PushWorker(pool, self.push.providers)
+        self.pool = pool
         self.auth = auth
         self.profiles = CachedProfiles(pool, cache) if cache else PostgresPlayerProfileService(pool)
         from app.multiplayer.player_phrases import PostgresPlayerPhraseService
@@ -84,9 +85,12 @@ class SharedPlatform:
         app.state.players = self.players
         app.state.guest_login_enabled = self.guest_login_enabled
         app.state.browser_social_auth = self.browser
+        from app.hatterika import http as hatterika
+        app.state.hatterika = hatterika.Tables(self.pool)
         router = APIRouter()
         # Exact method/path contracts, not an entire legacy router or prefix.
         reviewed = (
+            (hatterika.router, {('GET', hatterika.PATH), ('POST', hatterika.PATH)}),
             (push_http.router, push_http.CONTRACTS),
             (block_http.router, block_http.CONTRACTS),
             (moderation_http.router, moderation_http.CONTRACTS),

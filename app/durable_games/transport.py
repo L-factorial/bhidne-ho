@@ -27,7 +27,7 @@ class ExitRequest(Record):
 
 
 class QueueRequest(Record):
-    game: Literal['marriage', 'callbreak']
+    game: Literal['marriage', 'callbreak', 'hatterika']
     id: UUID
 
 
@@ -99,7 +99,7 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
             return await execute(lambda: public_play.state(player))
 
         @router.get('/public-play/leaderboard')
-        async def leaderboard(request: Request, game: Literal['marriage', 'callbreak'],
+        async def leaderboard(request: Request, game: Literal['marriage', 'callbreak', 'hatterika'],
                               period: Literal['all', 'weekly', 'monthly'] = 'all'):
             from .public_ratings import standings
             player = user_uuid(await http_actor(request))

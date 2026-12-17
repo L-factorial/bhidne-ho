@@ -1,0 +1,41 @@
+# Hatterika! / हत्तेरिका!
+
+Hatterika! is the same game known in English as **What the Heck!** Open **Basic Game Rules** in the table menu during room play, bot practice or public play.
+
+Open a room, select **Hatterika!**, and join the table. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat so you can return. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. There is no turn timeout.
+
+The server shuffles +1 through +10 and −1 through −5. Each player gets bids 1 through 15. Once a bid is locked it cannot change. After everyone locks, all bids appear together and duplicate values are crossed out. Every bid is spent. The tray collapses for a 5.2-second reveal. If any bids clash, a single two-second “Hatterika!” callout extends the reveal to 7.2 seconds before the result. The deciding bid and player light up in green for gains or red for penalties. The scoring card moves to that seat and the displayed total updates on arrival. With reduced motion enabled, the same stages use static highlights. The next round or final standings appear automatically.
+
+The sign of the combined value determines which unique bid receives it. Positive goes to the highest, negative to the lowest. With no unique bid, the value carries to the next round. Zero consumes the bids and awards nothing. Any unresolved value after round 15 is discarded. All players tied at the highest score win.
+
+## Scores and storage
+
+Game summary shows completed rounds and current scores. Table summary shows each seated player's cumulative score before the latest completed game, points from that game, and the new total. Scores follow the seat through rematches. Leaving releases that seat's scores. The last human leaving clears the table. Room games have no configuration, ledger, settlement, or rating changes.
+
+One table per room uses authenticated GET and POST requests at `/hatterika/{room_id}`. The open client polls every 1.2 seconds. Table changes require the observed version. Bids use the match ID and round number so simultaneous players can submit without a version conflict. Only the requesting player's hand and current bid are returned. Bots choose randomly from their own remaining cards before human submissions.
+
+PostgreSQL migration 51 stores current state and removes departed members. Writes serialize per room across workers. The single-process memory runtime stores state until restart. This separate room entry does not participate in the shared table list, invitations or public matchmaking.
+
+## Bot practice
+
+Practice with Bots works offline for guests and signed-in players. The default table has three bots. Add or remove bots before starting to play with one to four opponents. Each bot shuffles its entire bidding order before the first bid. Practice saves the current game on the device separately for each account and the guest. Opening the game again resumes that save. Practice never changes public ratings.
+
+## Public play
+
+Migration 52 adds Hatterika to the distributed matchmaking and rating tables. The first two players open a 90-second confirmation window. Five confirmations start play early. Public bids use the authenticated account, match ID, completed round count, and a unique command ID. Only the caller sees their pending bid. Others see a lock until all bids arrive. The server preserves each remaining player's deadline when someone bids. A new round allows nine seconds for polling and playback before the 60-second bidding allowance.
+
+A missed turn spends a random remaining bid. Three consecutive misses or leaving transfers the seat to a bot. The original player forfeits to everyone who stays. If all leave, the match is abandoned and ratings stay unchanged.
+
+### Ranking
+
+Public Hatterika uses its own Elo rating starting at 1,000. When the game ends, compare each pair of players by final net score. A higher score earns 1, a tie earns 0.5, and a lower score earns 0. Two forfeits skip their comparison. The bot has no rating.
+
+For each pair, expected score is `1 / (1 + 10^((opponent rating − player rating) / 400))`. Transfer `30 × weight × (actual − expected) / (player count − 1)` rating points, rounded to thousandths. Use the same pregame ratings for every pair. The first three meetings per pair each UTC day have full weight, the next three half weight, then quarter weight. With equal starting ratings and full weight, a sole winner gains 15 points at any table size.
+
+The standings show players after 10 rated games. All-time rank uses current rating. Weekly and monthly ranks use net rating gains during the current UTC period. Equal values share a rank.
+
+## Verification
+
+Run `python -m pytest tests/test_hatterika.py` with PGLITE_MODULE pointing to the installed PGlite package for SQL and distributed route coverage. The browser test in `client/tests/browser/hatterika.cjs` uses a disposable guest-enabled local server serving the legacy web export at /index.html. Set TEST_WEB_URL to that origin. It exercises two games, both summaries, a new roster and two independent browser sessions.
+
+Public tests in `tests/test_public_play.py` and `tests/test_public_ratings.py` exercise authenticated matchmaking, private bids, timeouts, forfeits and ranking. The browser test `client/tests/browser/hatterika-modes.cjs` uses the same local server with offline practice and simulated public responses.

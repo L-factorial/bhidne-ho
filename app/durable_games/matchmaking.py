@@ -166,9 +166,9 @@ class MatchmakingQueue:
                 UPDATE matchmaking_searches SET position=DEFAULT, eligible_at=%s, missed=true,
                     batch_id=NULL, offer_id=NULL, deadline=NULL WHERE player_id=%s
             """, (now + COOLDOWN, player))
-        # A Marriage deadline closes admission. Only players who confirmed in
+        # A variable-size table deadline closes admission. Only players who confirmed in
         # time remain after the timeout pass, even when the worker wakes late.
-        if self.game == 'marriage':
+        if self.minimum != self.maximum:
             await db.execute("""
                 UPDATE matchmaking_batches b SET ready_at=%s
                 WHERE game=%s AND ready_at IS NULL AND expires_at<=%s
@@ -208,7 +208,7 @@ class MatchmakingQueue:
                 await db.execute("UPDATE matchmaking_batches SET ready_at=%s WHERE id=%s", (now, batch))
             elif len(members) < self.maximum:
                 # Late Marriage arrivals share the original pair's deadline.
-                deadline = expiry if self.game == 'marriage' else now + REPLACEMENT
+                deadline = expiry if self.minimum != self.maximum else now + REPLACEMENT
                 if now < deadline <= expiry:
                     for player in await self._draw(db, members, now, deadline):
                         await self._offer(db, batch, player, deadline)

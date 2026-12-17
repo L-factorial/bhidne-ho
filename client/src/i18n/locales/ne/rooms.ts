@@ -1,7 +1,7 @@
 // Editable Nepali rooms copy. Keep keys and {{placeholders}} in sync with the other locale.
 export default {
   "game_alerts_help": "समर्थित यन्त्रमा खेल कार्यका सूचनाबाट खेल पुष्टि गर्ने सन्देश आउँछ।",
-  "public_play_description": "म्यारिज वा कलब्रेकका लागि खेलाडी खोज्नुहोस्।",
+  "public_play_description": "म्यारिज, कलब्रेक वा हत्तेरिका! खेल्न साथी खोज्नुहोस्।",
   "explore_public_play": "खेलाडी खोज्नुहोस्",
   "public_nickname": "उपनाम छान्नुहोस्",
   "public_nickname_help": "यो खेलमा {{game}} का अरू खेलाडीले यही नाम देख्नेछन्। वास्तविक नाम वा सम्पर्क विवरण नराख्नुहोस्।",

@@ -53,9 +53,22 @@ export function GameRules({ snapshot, visible, onClose }: { snapshot: RoomSnapsh
       ['ledger.placement_bets_paid_to_first_place', 'ledger.bets_help'],
     ] as const),
   ];
-  return <RoomSheet visible={visible} title={ui('common.game_rules')} closeLabel={ui('common.close_game_rules')} onClose={onClose} testID="game-rules-explanation">
+  return <RulesSheet visible={visible} onClose={onClose} sections={snapshot.practice ? practiceRules : sections}>
     {snapshot.game_type === 'callbreak' && <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 14, lineHeight: 22 }}>{ui(snapshot.practice ? 'rooms.practice_bidding' : snapshot.public_play ? 'callbreak.bid_rules_help' : 'callbreak.configured_bid_help', {extra: snapshot.practiceOvertrick ?? 0.1, max: snapshot.rules?.bid_max || Math.floor(52 / (snapshot.capacity || 4)), bonus: snapshot.settings?.match_rules?.bonus_conversion_enabled ? snapshot.settings.match_rules.bonus_per_point : 10})}</Text>}
-    {(snapshot.practice ? practiceRules : sections).map(([title, body]) => <View key={title} style={{ gap: 6 }}>
+  </RulesSheet>;
+}
+
+export function RulesSheet({ visible, onClose, sections, children }: {
+  visible: boolean;
+  onClose: () => void;
+  sections: readonly (readonly [UiKey, UiKey])[];
+  children?: import('react').ReactNode;
+}) {
+  useUiLanguage();
+  const { colors } = useTheme();
+  return <RoomSheet visible={visible} title={ui('common.game_rules')} closeLabel={ui('common.close_game_rules')} onClose={onClose} testID="game-rules-explanation">
+    {children}
+    {sections.map(([title, body]) => <View key={title} style={{ gap: 6 }}>
       <Text accessibilityRole="header" style={{ color: colors.accent, fontFamily: fonts.medium, fontSize: 16 }}>{ui(title)}</Text>
       <Text style={{ color: colors.text, fontFamily: fonts.body, fontSize: 14, lineHeight: 22 }}>{ui(body)}</Text>
     </View>)}

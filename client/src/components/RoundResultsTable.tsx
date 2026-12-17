@@ -10,7 +10,8 @@ import { radii, fonts, useTheme } from '../theme';
 
 export type ResultRow = { id: string; name: string; avatarUrl?: string; own?: boolean; winner?: boolean; values: { text: string; amount?: number }[] };
 
-export function RoundResultsTable({ title = ui('flush.round_complete') + '!', subtitle, columns, rows, testID = 'round-results-table', icon = 'trophy-outline', playerHeading = ui("common.player"), compact = false, numericAlign = 'center', compactPlayerNames = false }: {
+export function RoundResultsTable({ title = ui('flush.round_complete') + '!', subtitle, columns, rows, testID = 'round-results-table', icon = 'trophy-outline', playerHeading = ui("common.player"), compact = false, numericAlign = 'center', compactPlayerNames = false, columnWidth }: {
+  columnWidth?: number;
   compactPlayerNames?: boolean;
   numericAlign?: 'center' | 'right';
   compact?: boolean; icon?: 'trophy-outline' | 'receipt-outline'; playerHeading?: string; title?: string; subtitle?: string; columns: string[]; rows: ResultRow[]; testID?: string;
@@ -18,7 +19,7 @@ export function RoundResultsTable({ title = ui('flush.round_complete') + '!', su
   useUiLanguage();
   const { colors: c } = useTheme();
   const [width, setWidth] = useState(0);
-  const cellWidth = columns.length === 1 ? 88 : columns.length > 3 ? compactPlayerNames ? 56 : 48 : 58;
+  const cellWidth = columnWidth ?? (columns.length === 1 ? 88 : columns.length > 3 ? compactPlayerNames ? 56 : 48 : 58);
   const playerWidth = compactPlayerNames ? 116 : 132;
   return <View testID={testID} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ backgroundColor: c.surface, borderWidth: 1, borderColor: compact ? c.borderSubtle : c.tableTrim, borderRadius: radii.large, overflow: 'hidden' }}>
     {(!!title || !!subtitle || !compact) && <View style={{ backgroundColor: compact ? c.surface : c.tableHeader, padding: compact ? 12 : 18, gap: 6, alignItems: compact ? 'flex-start' : 'center' }}>

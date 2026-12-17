@@ -4,6 +4,7 @@ import json
 
 TEXT = {
  'en': {'marriage_match_offer':'Marriage match found. Confirm before time runs out.',
+        'hatterika_match_offer':'Hatterika match found. Confirm before time runs out.',
         'callbreak_match_offer':'Call Break match found. Confirm before time runs out.',
         'public_match_started':'Your Public Play match has started.','settlement_requested':'A payment is awaiting your confirmation','settlement_accepted':'Your payment has been confirmed','title':'Bhidne Ho','bid':'Your turn to bid','play':'Your turn — play a card',
   'shuffle':'Your turn — shuffle the deck','cut':'Your turn — cut the deck','deal':'Your turn — deal the cards',
@@ -13,6 +14,7 @@ TEXT = {
   'ready':'Your game is ready to start','game_invitation':'You have a game invitation',
   'room_invitation':'You have a room invitation','chat':'You have a new chat message','poke':'A player poked you'},
  'ne': {'marriage_match_offer':'म्यारिजका खेलाडी भेटिए। समयमै पुष्टि गर्नुहोस्।',
+        'hatterika_match_offer':'हत्तेरिका! का खेलाडी भेटिए। समयमै पुष्टि गर्नुहोस्।',
         'callbreak_match_offer':'कलब्रेकका खेलाडी भेटिए। समयमै पुष्टि गर्नुहोस्।',
         'public_match_started':'तपाईंको सार्वजनिक खेल सुरु भयो।','settlement_requested':'भुक्तानीको पुष्टि गर्न बाँकी छ','settlement_accepted':'तपाईंको भुक्तानी पुष्टि भयो','title':'भिड्ने हो','bid':'बोली लगाउने तपाईंको पालो','play':'तपाईंको पालो — तास खेल्नुहोस्',
   'shuffle':'तपाईंको पालो — तास फिट्नुहोस्','cut':'तपाईंको पालो — तास काट्नुहोस्','deal':'तपाईंको पालो — तास बाँड्नुहोस्',

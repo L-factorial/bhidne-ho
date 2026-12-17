@@ -66,7 +66,7 @@ test('direct chat notification routes are bound to the recipient and validated s
 });
 
 test('foreground public offers and starts allow only the intended account with an empty room',()=>{
-  for (const kind of ['marriage_match_offer','callbreak_match_offer','public_match_started']){
+  for (const kind of ['marriage_match_offer','hatterika_match_offer','callbreak_match_offer','public_match_started']){
     const alert={type:'bhidne_notification',user_id:'user-alice',kind,room_id:''};
     assert.deepEqual(notificationTarget(alert,'user-alice'),{roomId:''});
     assert.equal(notificationTarget(alert,'user-bob'),null);

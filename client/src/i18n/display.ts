@@ -16,6 +16,7 @@ export function phaseLabel(value: string): string {
   return key ? ui(key) : uiLabel(value.replaceAll('_', ' '));
 }
 export function gameLabel(value: string): string {
+  if (value === 'hatterika') return ui('hatterika.title');
   return uiLabel(({ callbreak: 'Call Break', marriage: 'Marriage', flush: 'Flush' } as Record<string, string>)[value] || value, 'rooms');
 }
 export function meldLabel(value: string): string {

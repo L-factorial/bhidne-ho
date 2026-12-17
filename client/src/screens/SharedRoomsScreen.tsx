@@ -1,3 +1,4 @@
+import {HatterikaRoom} from './HatterikaRoom';
 import {PublicPlay} from '../components/PublicPlay';
 import {Practice} from '../practice/Practice';
 import {PlayModePicker} from '../components/PlayModePicker';
@@ -417,6 +418,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.invite_to_room")} onPress={() => { setInviteOpen(true); setRoomPanel("members"); }} style={{ borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary, paddingHorizontal: 20, minHeight: 44, borderRadius: radii.medium, justifyContent: 'center' }}><Text style={{ color: colors.onPrimary, fontFamily: fonts.medium }}>{ui("rooms.invite")}</Text></Pressable>
           </View>
         </View>
+        {session && !expired && !gameOpen && <HatterikaRoom key={room.room_id+session.user_id} session={session} room={room} />}
         {!roomTablesLoading && !gameOpen && roomPanel === null && chat.navigation}
         <View style={[styles.columns, { flex: 1 }]}>
           <View style={styles.mainColumn}>

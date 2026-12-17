@@ -4,7 +4,7 @@ import {cardPreviewImages} from '../cardPreviewImages';
 import {cardThemeCatalog,type CardThemeId} from '../cardThemeCatalog';
 import Svg, {Circle, Defs, G, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 
-export type GameArtworkKind = 'flush' | 'marriage' | 'callbreak';
+export type GameArtworkKind = 'flush' | 'marriage' | 'callbreak' | 'hatterika';
 
 const spade = 'M50 20C43 31 24 41 24 56C24 71 41 76 47 64C47 73 43 79 38 83H62C57 79 53 73 53 64C59 76 76 71 76 56C76 41 57 31 50 20Z';
 const heart = 'M0 7C-14-6-19-14-12-20C-7-25-1-21 0-17C1-21 7-25 12-20C19-14 14-6 0 7Z';
@@ -29,7 +29,16 @@ export function GameArtwork({game,size}: {game:GameArtworkKind;size:number}) {
     <Rect x={1.5} y={1.5} width={97} height={97} rx={18} fill={`url(#${id}-red)`} stroke={gold} strokeWidth={2}/>
     <Rect x={7} y={7} width={86} height={86} rx={12} fill="none" stroke={gold} strokeWidth={0.7} opacity={0.55}/>
     <Path d="M15 25V15H25M75 15H85V25M85 75V85H75M25 85H15V75" fill="none" stroke={gold} strokeWidth={1}/>
-    {game==='flush'?<>
+    {game==='hatterika'?<>
+      <G transform="rotate(-14 37 50)">
+        <Rect x={18} y={19} width={39} height={58} rx={5} fill={gold}/>
+        <Path d="M27 48H47" stroke="#820E28" strokeWidth={5}/>
+      </G>
+      <G transform="rotate(12 62 52)">
+        <Rect x={42} y={23} width={40} height={58} rx={5} fill="#FFF9EC" stroke={gold} strokeWidth={2}/>
+        <Path d="M51 52H73M62 41V63" stroke="#096653" strokeWidth={5}/>
+      </G>
+    </>:game==='flush'?<>
       <G rotation={-22} origin="39,55"><Rect x={22} y={27} width={33} height={49} rx={4} fill={gold} stroke="#FFF0A5"/><Path d={heart} transform="translate(38 54) scale(.55)" fill="#9A1230"/></G>
       <G rotation={20} origin="63,55"><Rect x={46} y={27} width={33} height={49} rx={4} fill={gold} stroke="#FFF0A5"/><Path d={spade} transform="translate(49 36) scale(.27)" fill="#9A1230"/></G>
       <Rect x={35} y={33} width={33} height={49} rx={4} fill={gold} stroke="#FFF0A5"/>

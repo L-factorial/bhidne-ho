@@ -16,7 +16,7 @@ export function pushDestination(data:unknown,eventId:string):Invitation|null {
   const value=data as Record<string,unknown>;
   if(value.type!=='bhidne_notification'||!id(value.user_id,128)||typeof value.kind!=='string')return null;
   const kind=value.kind;
-  if (['callbreak_match_offer','marriage_match_offer','public_match_started'].includes(kind))
+  if (['hatterika_match_offer','callbreak_match_offer','marriage_match_offer','public_match_started'].includes(kind))
     return {roomId:'', recipientId:value.user_id as string, notificationKind:'public_play', eventId};
   if(kind==='chat'&&value.scope!==undefined){
     if(value.room_id===''&&value.scope!=='direct')return null;

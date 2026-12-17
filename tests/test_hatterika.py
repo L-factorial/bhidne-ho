@@ -1,0 +1,199 @@
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.hatterika.game import CARDS, PRIZES, Table
+from app.hatterika.http import Bid, Change, Tables
+from app.main import create_app
+from test_checkpoint_store import database
+
+
+def change(table, user, kind):
+    table.act(user, Change(kind=kind, version=table.version))
+
+
+def start(n):
+    game = Table()
+    for i in range(n):
+        change(game, str(i), 'join')
+    change(game, '0', 'start')
+    assert sorted(game.deck) == sorted(PRIZES)
+    return game
+
+
+def play(game, *cards):
+    for i, card in enumerate(cards):
+        game.act(str(i), Bid(kind='bid', match=game.match, round=len(game.reveals)+1, card=card))
+
+
+@pytest.mark.parametrize('count', range(2, 6))
+def test_full_game(count):
+    game = start(count)
+    for card in CARDS:
+        play(game, *([card]*count))
+        assert all(card not in p.hand for p in game.seats)
+    view = game.view('0')
+    assert view['finished'] and view['carry'] == 0 and view['games'] == 1
+    assert all(p['winner'] and not p['total'] for p in view['players'])
+
+
+@pytest.mark.parametrize('prizes, bids, recipient, net', [
+    ((10, -3, -1), (15, 15, 15, 8, 4), '3', 6),
+    ((-5, 2, 1), (1, 1, 1, 8, 4), '4', -2),
+])
+def test_consecutive_clashes_use_combined_sign(prizes, bids, recipient, net):
+    game = start(5)
+    game.deck = [p for p in PRIZES if p not in prizes] + list(reversed(prizes))
+    play(game, 6, 6, 7, 7, 7)
+    assert game.carry == prizes[0]
+    play(game, 9, 9, 9, 10, 10)
+    assert game.carry == sum(prizes[:2])
+    assert all(p.points == 0 for p in game.seats)
+    play(game, *bids)
+    assert game.carry == 0
+    assert game.reveals[-1]['recipient'] == recipient
+    for seat, card in zip(game.seats, bids):
+        assert seat.points == (net if seat.user == recipient else 0)
+        assert card not in seat.hand and len(seat.hand) == 12
+        with pytest.raises(ValueError, match='card unavailable'):
+            game.act(seat.user, Bid(kind='bid', match=game.match, round=4, card=card))
+
+
+def test_final_clash_discards_carry_without_changing_earned_scores():
+    game = start(2)
+    game.deck = sorted(PRIZES, reverse=True)
+    play(game, 1, 2)
+    play(game, 2, 1)
+    earned = [p.points for p in game.seats]
+    assert earned == [-5, -4]
+    for card in range(3, 16):
+        play(game, card, card)
+    assert game.reveals[-1]['value'] == sum(PRIZES) - sum(earned)
+    assert game.reveals[-1]['recipient'] is None and game.carry == 0
+    assert [p.total for p in game.seats] == earned
+    assert all(not p.hand for p in game.seats)
+
+
+def test_cancellation_carry_and_negative():
+    game = start(5)
+    game.deck[-5:] = [-2, 2, -4, -5, 3]
+    play(game, 8, 8, 8, 2, 2)
+    assert game.carry == 3
+    play(game, 1, 1, 3, 4, 5)
+    assert game.seats[2].points == -2
+    play(game, 2, 2, 4, 6, 7)
+    assert game.seats[2].points == -6
+    play(game, 9, 9, 9, 9, 9)
+    play(game, 3, 4, 5, 7, 8)
+    assert game.carry == 0 and game.reveals[-1]['recipient'] is None
+
+
+def test_positive_ties_and_stale_bid():
+    game = start(4)
+    game.deck[-1] = 8
+    play(game, 15, 15, 12, 1)
+    assert game.seats[2].points == 8
+    for round_id, card in [(1, 2), (2, 15)]:
+        with pytest.raises(ValueError):
+            game.act('0', Bid(kind='bid', match=game.match, round=round_id, card=card))
+
+
+def test_room_bids(monkeypatch):
+    monkeypatch.setenv('BHIDNE_HO_GAME_RUNTIME_MODE', 'memory')
+    monkeypatch.setenv('BHIDNE_HO_GUEST_LOGIN_ENABLED', '1')
+    for key in ('DATABASE_URL', 'BHIDNE_HO_DATABASE_URL'):
+        monkeypatch.delenv(key, raising=False)
+    with TestClient(create_app()) as client:
+        a, b = [{'Authorization': 'Bearer '+client.post('/auth/guest', json={}).json()['token']} for _ in range(2)]
+        room = client.post('/rooms', headers=a, json={'name':'Friends'}).json()['room_id']
+        url = '/hatterika/'+room
+        assert client.get(url, headers=b).status_code == 403
+        client.post('/rooms/'+room+'/enter', headers=b, json={})
+        def act(headers, kind):
+            v = client.get(url, headers=headers).json()['version']
+            return client.post(url, headers=headers, json=dict(kind=kind, version=v))
+        assert act(a, 'join').is_success and act(b, 'join').is_success
+        assert act(b, 'start').status_code == 409
+        match = act(a, 'start').json()['match']
+        body = dict(kind='bid', match=match, round=1, card=13)
+        assert client.post(url, headers=a, json={**body,'user':'fake'}).status_code == 422
+        assert client.post(url, headers=a, json=body).json()['bid'] == 13
+        assert client.post(url, headers=a, json=body).status_code == 409
+        view = client.get(url, headers=b).json()
+        assert view['players'][0]['locked'] and view['bid'] is None
+        assert 'bids' not in view and 'deck' not in view and not view['rounds']
+        assert 'hand' not in view['players'][0]
+        view = client.post(url, headers=b, json={**body,'card':5}).json()
+        assert sorted(view['rounds'][0]['bids'].values()) == [5, 13]
+        assert 5 not in view['hand']
+
+
+async def test_shared_storage(database):
+    pool, _, _, users = database
+    async def act(user, action=None):
+        return await Tables(pool).access(None, 'room', user, action)
+    version = ''
+    for user, kind in [(users[0],'join'), (users[1],'join'), (users[0],'start')]:
+        view = await act(user, Change(kind=kind, version=version))
+        version = view['version']
+    await act(users[0], Bid(kind='bid', match=view['match'], round=1, card=5))
+    assert (await act(users[0]))['bid'] == 5
+    assert (await act(users[1]))['bid'] is None
+    await pool.execute('DELETE FROM room_memberships WHERE user_id=%s', (UUID(int=1),))
+    remaining = await act(users[1])
+    assert remaining['host'] and not remaining['match'] and remaining['hand'] == []
+    assert len(remaining['players']) == 1
+    await pool.execute('DELETE FROM room_memberships WHERE user_id=%s', (UUID(int=2),))
+    assert not (await act(users[2]))['players']
+
+
+def test_completed_totals_rematch_and_abandon():
+    game = start(2)
+    for _ in range(2):
+        old_match = game.match
+        # Both use every card, but in opposite order. The eighth card ties.
+        game.deck = list(PRIZES)
+        for card in CARDS:
+            play(game, card, 16-card)
+        assert sum(p.points for p in game.seats) == sum(PRIZES)
+        assert sum(p.total for p in game.seats) == game.games * sum(PRIZES)
+        assert all(p.last == p.points for p in game.seats)
+        change(game,'0','start')
+        assert all(not p.points and p.total == game.games*p.last for p in game.seats)
+        with pytest.raises(ValueError):
+            game.act('0', Bid(kind='bid', match=old_match, round=1, card=1))
+    play(game, 1, 2)
+    change(game, '0', 'end')
+    assert game.games == 2 and sum(p.total for p in game.seats) == 80
+
+
+def test_bot_commitments_and_capacity():
+    game = Table()
+    change(game, 'human', 'join')
+    for _ in range(4):
+        change(game, 'human', 'bot')
+    with pytest.raises(ValueError):
+        change(game, 'extra', 'join')
+    change(game, 'human', 'start')
+    for card in CARDS:
+        assert len(game.bids) == 4
+        assert game.view('human')['bid'] is None
+        game.act('human', Bid(kind='bid', match=game.match, round=card, card=card))
+    for p in game.seats:
+        assert sorted(r['bids'][p.user] for r in game.reveals) == list(CARDS)
+
+
+async def test_distributed_room_access(database):
+    from test_distributed_platform import application
+    pool = database[0]
+    async with application(pool, guest_login_enabled=True) as (client, app, server):
+        account = (await client.post('/auth/guest', json={'display_name': 'Maya'})).json()
+        headers = {'Authorization': 'Bearer '+account['token']}
+        assert (await client.get('/hatterika/room', headers=headers)).status_code == 403
+        await pool.execute("INSERT INTO room_memberships(room_id,user_id) VALUES ('room',%s)",
+                           (UUID(account['user_id'][5:]),))
+        joined = await client.post('/hatterika/room', headers=headers, json={'kind':'join','version':''})
+        assert joined.status_code == 200, joined.text
+        assert joined.json()['players'][0]['name'] == 'Maya'
+        assert 'no-store' in joined.headers['cache-control']

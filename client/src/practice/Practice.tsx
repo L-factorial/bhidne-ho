@@ -9,6 +9,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { MarriageMeldCards } from '../components/MarriageMeldCards';
 import { physicalLabel } from '../multiplayer/marriage';
+import { HatterikaGame } from '../screens/HatterikaRoom';
+import { lobby, practiceMove } from './hatterika';
 import { PracticeBanner } from './PracticeBanner';
 import type { PracticeAlerts } from './alerts';
 import type { Invitation } from '../multiplayer/invitations';
@@ -66,6 +68,8 @@ export function Practice({
   const key = 'bhidne.practice.v1.' + (userId ? 'account.' + userId : 'guest');
   const [progress, setProgress] = useState<Progress>();
   const [storageError, setStorageError] = useState(false);
+  const [hatterika, showHatterika] = useState(false);
+  const [practice, setPractice] = useState(() => lobby());
   const [game, choose] = useState<Game>();
   const [difficulty, level] = useState<Difficulty>('normal');
   const [count, players] = useState(4);
@@ -88,7 +92,24 @@ export function Practice({
   useEffect(() => {
     let alive = true;
     mounted.current = true;
-    void writes
+    const loadHatterika = writes
+      .then(() => AsyncStorage.getItem(key + '.hatterika'))
+      .then((raw) => {
+        if (alive && raw) {
+          const saved = JSON.parse(raw);
+          if (
+            saved?.table?.players?.length >= 2 &&
+            saved.table.players.length <= 5 &&
+            saved.bots?.length === (saved.table.match ? saved.table.players.length - 1 : 0) &&
+            Array.isArray(saved.deck)
+          )
+            setPractice(saved);
+        }
+      })
+      .catch(() => {
+        if (alive) setStorageError(true);
+      });
+    void loadHatterika
       .then(() => AsyncStorage.getItem(key))
       .then((raw) => {
         if (alive) setProgress(restore(raw));
@@ -186,7 +207,8 @@ export function Practice({
     setError(false);
   }
   function back() {
-    if (editing) edit(false);
+    if (hatterika) showHatterika(false);
+    else if (editing) edit(false);
     else if (replace) confirm(false);
     else if (playing) pause(true);
     else if (paused) pause(false);
@@ -333,6 +355,35 @@ export function Practice({
         return <FlushTable {...props} onLock={noop} />;
     }
   }
+  if (hatterika)
+    return (
+      <GameModalRoot visible onRequestClose={back} animationType="fade">
+        <ThemeContext.Provider value={theme}>
+          <GameModalContent>
+            {alert}
+            <HatterikaGame
+              mode="practice"
+              table={practice.table}
+              me="0"
+              busy={false}
+              path={ui('rooms.bot_practice')}
+              close={back}
+              send={async (kind, card) => {
+                const next = practiceMove(practice, kind, card);
+                setPractice(next);
+                writes = writes
+                  .then(() => AsyncStorage.setItem(key + '.hatterika', JSON.stringify(next)))
+                  .catch(() => {
+                    if (mounted.current) setStorageError(true);
+                  });
+                return true;
+              }}
+            />
+            {online && <PracticeBanner feed={online.feed} open={openOnline} />}
+          </GameModalContent>
+        </ThemeContext.Provider>
+      </GameModalRoot>
+    );
   return (
     <GameModalRoot visible onRequestClose={back} animationType="fade">
       <HeaderHomeContext.Provider value={playing ? back : onExit}>
@@ -384,14 +435,15 @@ export function Practice({
                       <Text accessibilityRole="header" style={title}>
                         {ui('rooms.practice_choose')}
                       </Text>
-                      {games.map((g) => {
-                        const stats = progress.stats[g];
+                      {[...games, 'hatterika' as const].map((g) => {
+                        const stats = g === 'hatterika' ? undefined : progress.stats[g];
                         return (
                           <Pressable
                             key={g}
                             testID={'practice-' + g}
                             accessibilityRole="button"
                             onPress={() => {
+                              if (g === 'hatterika') return showHatterika(true);
                               choose(g);
                               players(4);
                               level('normal');
@@ -411,8 +463,12 @@ export function Practice({
                             <View style={{ flex: 1, gap: 3 }}>
                               <Text style={{ ...label, fontSize: 20 }}>{gameLabel(g)}</Text>
                               {stats && <Text style={detail}>{ui('rooms.practice_stats', stats)}</Text>}
-                              {progress.saved[g] && (
-                                <Text style={{ ...detail, color: c.accent }}>{ui('rooms.practice_resume')}</Text>
+                              {(g === 'hatterika'
+                                ? practice.table.match && !practice.table.finished
+                                : progress.saved[g]) && (
+                                <Text style={{ ...detail, color: c.accent }}>
+                                  {ui('rooms.practice_resume')}
+                                </Text>
                               )}
                             </View>
                             <Ionicons name="chevron-forward" size={20} color={c.textMuted} />

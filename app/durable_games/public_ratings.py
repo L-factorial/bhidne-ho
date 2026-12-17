@@ -21,7 +21,9 @@ def deltas(kind, ratings, scores, winners, forfeits, meetings):
         else:
             win = (int(a in winners) - int(b in winners) + 1) / 2
             points = (int(scores[a] > scores[b]) - int(scores[a] < scores[b]) + 1) / 2
-            if kind == 'marriage':
+            if kind == 'hatterika':
+                actual = points
+            elif kind == 'marriage':
                 actual = .7 * win + .3 * points
             else:
                 # Shared winners tie even when an optional victory rule overrides scores.

@@ -772,6 +772,47 @@ MIGRATIONS = (
     (48, PUBLIC_TURNS_SCHEMA),
     (49, PUBLIC_NICKNAMES_SCHEMA),
     (50, PUBLIC_RATINGS_SCHEMA),
+    (51, """
+        CREATE TABLE hatterika_tables (
+            room_id text PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+            state jsonb NOT NULL
+        );
+        -- Release a departed seat even if the user never opens this game again.
+        -- Discard private cards but retain completed scores for remaining seats.
+        CREATE FUNCTION clear_hatterika_table() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+            departing text := 'user-' || OLD.user_id::text;
+            snapshot jsonb;
+            remaining jsonb;
+        BEGIN
+            SELECT state INTO snapshot FROM hatterika_tables WHERE room_id=OLD.room_id AND
+              state->'seats' @> jsonb_build_array(jsonb_build_object('user',departing)) FOR UPDATE;
+            IF NOT FOUND THEN RETURN OLD; END IF;
+            SELECT jsonb_agg(seat - 'hand' - 'points' ORDER BY position) INTO remaining
+              FROM jsonb_array_elements(snapshot->'seats') WITH ORDINALITY AS s(seat,position)
+              WHERE seat->>'user' <> departing;
+            IF remaining @> '[{"bot":false}]' THEN
+                UPDATE hatterika_tables SET state=jsonb_build_object(
+                  'games',snapshot->'games','seats',remaining,'version',replace(gen_random_uuid()::text,'-',''))
+                  WHERE room_id=OLD.room_id;
+            ELSE
+                DELETE FROM hatterika_tables WHERE room_id=OLD.room_id;
+            END IF;
+            RETURN OLD;
+        END $$;
+        CREATE TRIGGER hatterika_membership_removed AFTER DELETE ON room_memberships
+          FOR EACH ROW EXECUTE FUNCTION clear_hatterika_table();
+    """),
+    (52, """
+        ALTER TABLE matchmaking_batches DROP CONSTRAINT matchmaking_batches_game_check,
+            ADD CHECK (game IN ('callbreak','marriage','hatterika'));
+        ALTER TABLE matchmaking_searches DROP CONSTRAINT matchmaking_searches_game_check,
+            ADD CHECK (game IN ('callbreak','marriage','hatterika'));
+        ALTER TABLE public_ratings DROP CONSTRAINT public_ratings_game_check,
+            ADD CHECK (game IN ('callbreak','marriage','hatterika'));
+        ALTER TABLE public_rating_matches DROP CONSTRAINT public_rating_matches_game_check,
+            ADD CHECK (game IN ('callbreak','marriage','hatterika'));
+    """),
 )
 
 

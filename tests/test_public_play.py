@@ -65,32 +65,33 @@ async def test_start_and_recover(database, game, n):
     assert (await service.state(players[1]))['status']==('finished' if game=='marriage' else 'playing')
 
 
-async def test_authenticated_queue_to_match(database):
+@pytest.mark.parametrize('game,count', [('callbreak', 4), ('hatterika', 5)])
+async def test_authenticated_queue_to_match(database, game, count):
     from test_distributed_platform import application, signup
     pool, *_ = database
     path = '/distributed/public-play'
     async with application(pool) as (client, app, server):
-        board = path+'/leaderboard?game=callbreak'
+        board = path+'/leaderboard?game='+game
         assert (await client.get(board)).status_code == 401
         assert (await client.get(path)).status_code == 401
-        headers = [(await signup(client, 'player' + str(i)))[1] for i in range(4)]
+        headers = [(await signup(client, 'player' + str(i)))[1] for i in range(count)]
         assert (await client.get(board, headers=headers[0])).json()['me']['rating'] == 1000
         assert (await client.get(board+'&period=invalid', headers=headers[0])).status_code == 422
         for extra in ({}, {'nickname':'   '}, {'nickname':'Bot 3'}, {'nickname':'मादरचोद'},
                       {'nickname':'Sun', 'player_id':str(uuid4())}):
             rejected = await client.post(path+'/join',headers=headers[0], json={
-                'game':'callbreak','id':str(uuid4()), **extra})
+                'game':game,'id':str(uuid4()), **extra})
             assert rejected.status_code == 422
         for i, auth in enumerate(headers):
             reply = await client.post(path+'/join',headers=auth,json={
-                'game':'callbreak','id':str(uuid4()),'nickname':f'Falcon {i}'})
+                'game':game,'id':str(uuid4()),'nickname':f'Falcon {i}'})
             assert reply.json()['nickname'] == f'Falcon {i}'
             assert reply.status_code == 200, reply.text
         for auth in headers:
             offer = (await client.get(path, headers=auth)).json()
             assert offer['status']=='offered'
             assert (await client.post(path+'/accept', headers=auth,json={
-                'game':'callbreak','id':offer['offer_id']})).status_code == 200
+                'game':game,'id':offer['offer_id']})).status_code == 200
         import asyncio
         for _ in range(30):
             value = (await client.get(path, headers=headers[0])).json()
@@ -98,7 +99,16 @@ async def test_authenticated_queue_to_match(database):
                 break
             await asyncio.sleep(.1)
         assert value['status']=='playing', value
-        assert [p['display_name'] for p in value['snapshot']['players']] == [f'Falcon {i}' for i in range(4)]
+        if game == 'hatterika':
+            assert len(value['hatterika']['players']) == 5
+            reply = await client.post(path+'/action', headers=headers[0], json={
+                'match_id':value['match_id'], 'command_id':uuid4().hex, 'expected_revision':0,
+                'command':'BID', 'payload':{'card':11}})
+            assert reply.json()['hatterika']['bid'] == 11
+            other = (await client.get(path, headers=headers[1])).json()['hatterika']
+            assert other['bid'] is None and other['players'][0]['locked']
+        else:
+            assert [p['display_name'] for p in value['snapshot']['players']] == [f'Falcon {i}' for i in range(count)]
         assert (await client.post(path+'/exit',headers=headers[0],
             json={'match_id':value['match_id']})).json()['status']=='idle'
 
@@ -255,3 +265,58 @@ async def test_sweep_preserves_other_players_clocks_and_ignores_repeat(database)
     assert (await service.state(players[0]))['snapshot']['public_misses'] == 1
     await service.exit(players[0], match)
     assert (await service.state(players[1]))['status'] == 'playing'
+
+
+async def test_hatterika_public(database):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues['hatterika']
+    a, b = UUID(int=1), UUID(int=2)
+    for player in (a, b):
+        assert await queue.join(player, uuid4(), nickname='Panda')
+    for player in (a, b):
+        await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    await pool.execute('UPDATE matchmaking_batches SET expires_at=now()')
+    await service.tick()
+    match = (await service.state(a))['match_id']
+
+    def command(i, card):
+        return ReliableActionCommand(command_id=uuid4().hex, match_id=match, expected_revision=i,
+                                     command='BID', payload={'card': card})
+
+    for i in range(15):
+        bid = command(i, i+1)
+        await service.act(a, bid)
+        await service.act(a, bid)
+        view = (await PublicPlay(pool).state(b))['hatterika']
+        assert not any(str(p) in str(view) for p in (a,b))
+        assert view['bid'] is None and view['players'][0]['locked']
+        assert len(view['rounds']) == i
+        if not i:
+            with pytest.raises(DurableGameConflict):
+                await service.act(a, command(i, 2))
+        await service.act(b, command(i, i+1))
+    result = await service.state(a)
+    assert result['status'] == 'finished'
+    assert result['hatterika']['rating_change'] == 0
+    assert result['hatterika']['rounds'][-1]['bids'] == {'1':15, '2':15}
+    assert all(p['winner'] for p in result['hatterika']['players'])
+
+
+async def test_hatterika_bot_takeover_and_forfeit(database):
+    pool, *_ = database
+    service, (a, b), match = await started(pool, 'hatterika', 2)
+    await expire_turn(pool, match, 2)
+    assert (await service.state(b))['hatterika']['public_misses'] == 1
+    await service.exit(b, match)
+    assert (await service.state(a))['hatterika']['players'][1]['bot']
+    for i in range(15):
+        if i:
+            await expire_turn(pool, match, 2)
+        await service.act(a, ReliableActionCommand(command_id=uuid4().hex, match_id=match.hex,
+                                                  expected_revision=i, command='BID', payload={'card':i+1}))
+    view = (await service.state(a))['hatterika']
+    assert view['finished'] and view['rating'] == 1015
+    assert sorted(r['bids']['2'] for r in view['rounds']) == list(range(1, 16))
+    assert (await pool.execute('SELECT forfeited, delta_milli FROM public_rating_results ORDER BY player_id')).rows == [
+        (False, 15000), (True, -15000)]

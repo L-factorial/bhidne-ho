@@ -6,7 +6,7 @@ import { tableThemes, type TableThemeId } from '../tableThemes';
 import { themeScenery } from '../themeScenery';
 
 /** Decorative only: seat geometry, hit targets and game state remain owned by the table. */
-export function TableSurface({ game = 'callbreak', themeId }: { game?: 'callbreak' | 'marriage' | 'flush'; themeId?: TableThemeId }) {
+export function TableSurface({ game = 'callbreak', themeId }: { game?: 'callbreak' | 'marriage' | 'flush' | 'hatterika'; themeId?: TableThemeId }) {
   const id = useId().replace(/:/g, '');
   const preference = useTableTheme();
   const selected = themeId || preference.id;
