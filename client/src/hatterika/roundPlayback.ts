@@ -1,26 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing } from 'react-native';
-import type { Reveal, Table } from './table';
+import { calloutStart, roundTiming } from './roundTiming';
+import type { Table } from './table';
 
 // One local timeline per server reveal, independent of polling and the next round's locks.
-export function cancelledBids(reveal?: Reveal) {
-  const bids = Object.values(reveal?.bids ?? {});
-  return new Set(bids.filter((v, i) => bids.indexOf(v) !== i));
-}
-
-export const calloutStart = 2350;
-const normal = { flip: 450, cancel: 1350, decide: calloutStart, fly: 2950, land: 3850, end: 5200 };
-const extra = 2000;
-const clash = {
-  ...normal,
-  decide: normal.decide + extra,
-  fly: normal.fly + extra,
-  land: normal.land + extra,
-  end: normal.end + extra,
-};
-export function roundTiming(hasClash: boolean) {
-  return hasClash ? clash : normal;
-}
 type Stage = 'backs' | 'faces' | 'clashes' | 'callout' | 'decision' | 'result';
 export type Playback = { stage: Stage; motion?: Animated.Value };
 
@@ -30,7 +13,7 @@ export function useRoundPlayback(table?: Table): Playback | undefined {
   const [stage, setStage] = useState<Stage>();
   const match = table?.match;
   const round = table?.rounds.length ?? 0;
-  const hasClash = cancelledBids(table?.rounds[round - 1]).size > 0;
+  const timing = roundTiming(table?.rounds[round - 1]);
   const previous = useRef<{ match?: string; round: number }>(undefined);
 
   useEffect(() => {
@@ -55,7 +38,6 @@ export function useRoundPlayback(table?: Table): Playback | undefined {
       setStage(undefined);
       return;
     }
-    const timing = roundTiming(hasClash);
     setStage('backs');
     motion.setValue(0);
     const animation = Animated.timing(motion, {
@@ -72,12 +54,12 @@ export function useRoundPlayback(table?: Table): Playback | undefined {
       setTimeout(() => setStage('result'), timing.land),
       setTimeout(() => setStage(undefined), timing.end),
     ];
-    if (hasClash) timers.push(setTimeout(() => setStage('callout'), calloutStart));
+    if (timing.callout) timers.push(setTimeout(() => setStage('callout'), calloutStart));
     return () => {
       animation.stop();
       timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [match, round, motion, hasClash]);
+  }, [match, round, motion, timing]);
 
   return stage ? { stage, motion: reduced ? undefined : motion } : undefined;
 }

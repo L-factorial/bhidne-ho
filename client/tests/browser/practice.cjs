@@ -22,7 +22,11 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
       await page.getByLabel('Game Config', { exact: true }).click();
       await id('practice-config').waitFor();
     };
-    const pause = () => page.getByLabel('Pause practice', { exact: true }).click();
+    const openExit = async () => {
+      await page.getByLabel('Exit practice', { exact: true }).click();
+      await id('practice-exit-dialog').waitFor();
+      assert.equal(await id('practice-exit').innerText(), 'Save and exit');
+    };
     const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')));
     await page.goto(site);
     await tap('guest-practice');
@@ -46,7 +50,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await page.waitForFunction(
       () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.marriage.revision >= 5
     );
-    await pause();
+    await openExit();
     const saved = (await save()).saved.marriage;
     assert.equal(saved.round.config.speed, 'fast');
     assert.equal(saved.round.difficulty, 'hard');
@@ -59,7 +63,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await tap('practice-resume');
     await id('marriage-stock-spot').waitFor();
     assert.deepEqual((await save()).saved.marriage, saved);
-    await pause();
+    await openExit();
     await tap('practice-change');
     await tap('practice-callbreak');
     await tap('practice-settings');
@@ -84,13 +88,15 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await page.waitForFunction(
       () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.callbreak.round.history.length === 1
     );
-    await pause();
+    await openExit();
     await tap('practice-change');
     await tap('practice-flush');
     await tap('practice-count-2');
     await tap('practice-start');
     await config();
     await tap('practice-done');
+    await openExit();
+    await tap('practice-continue');
     await page.getByText('See cards', { exact: true }).click();
     await page.getByText('Fold', { exact: true }).click();
     await id('flush-fold-confirmation').getByText('Confirm fold', { exact: true }).click();

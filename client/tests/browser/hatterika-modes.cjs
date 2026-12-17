@@ -12,8 +12,25 @@ const site = process.env.TEST_WEB_URL;
     const id = (x) => page.getByTestId(x);
     const click = (x) => page.getByText(x, { exact: true }).last().click();
     const bid = async (card, mode) => {
+      const board = id('hatterika-board');
+      const hint = mode === 'practice' ? 'Highest bid wins points' : 'Lowest bid loses points';
+      await board.getByText(hint, { exact: true }).waitFor();
+      await board.getByText('Matching bids cancel', { exact: true }).waitFor();
+      if (process.env.SCREENSHOT_DIR)
+        await page.screenshot({
+          animations: 'disabled',
+          path: process.env.SCREENSHOT_DIR + '/hatterika-collapsed-' + mode + '.png',
+        });
       await id('hand-attention-collapsed').click();
       await id('hatterika-card-' + card).click();
+      const tray = id('hatterika-tray');
+      await tray.getByText(hint, { exact: true }).waitFor();
+      await tray.getByText('Matching bids cancel', { exact: true }).waitFor();
+      if (process.env.SCREENSHOT_DIR)
+        await page.screenshot({
+          animations: 'disabled',
+          path: process.env.SCREENSHOT_DIR + '/hatterika-tray-' + mode + '.png',
+        });
       const pending = id('hatterika-tray-empty').first();
       assert.equal(await pending.evaluate((el) => getComputedStyle(el).borderTopStyle), 'dotted');
       await click('Lock bid ' + card);
@@ -22,11 +39,20 @@ const site = process.env.TEST_WEB_URL;
         assert.ok((await id('hatterika-slot-empty').count()) > 0);
         assert.equal(await id('hatterika-slot-revealed').count(), 0);
       }
-      await id('hatterika-round-backs').waitFor();
+      // Check every frame so locator polling cannot skip the 450 ms reveal.
+      await page.waitForFunction(() => document.querySelector('[data-testid="hatterika-round-backs"]') !== null);
       assert.equal(await id('hatterika-tray').count(), 0);
-      await id('hatterika-round-callout').waitFor();
-      assert.equal(await id('hatterika-round-callout').innerText(), 'Hatterika!');
-      const board = id('hatterika-board');
+      await id('hatterika-round-clashes').getByText(/Matching bids cancelled/).waitFor();
+      const callout = id('hatterika-round-callout');
+      const decision = id('hatterika-round-decision');
+      await callout.or(decision).first().waitFor();
+      // Practice ties two low bids for +4. Public play ties the lowest bids for −4.
+      if (mode === 'practice') {
+        assert.ok(await decision.isVisible());
+        assert.equal(await callout.count(), 0);
+      } else {
+        assert.equal(await callout.innerText(), 'Hatterika!');
+      }
       const flight = await board.getByTestId('hatterika-flight').elementHandle();
       if (process.env.SCREENSHOT_DIR)
         await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-' + mode + '.png' });
@@ -93,8 +119,30 @@ const site = process.env.TEST_WEB_URL;
       assert.equal(await id('hatterika-slot-empty').count(), 4);
       assert.equal(await id('hatterika-score-card').innerText(), '+1');
       assert.equal((await save()).table.players[0].points, 4);
-      await page.getByLabel('Pause practice', { exact: true }).click();
+      await id('practice-open-exit').click();
+      await id('practice-exit-dialog').waitFor();
+      await page.waitForTimeout(1400);
+      assert.equal(await id('hatterika-slot-empty').count(), 4);
+      await page.evaluate(() => {
+        const saveItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.endsWith('.hatterika')) {
+            Storage.prototype.setItem = saveItem;
+            throw new Error('Simulated save failure');
+          }
+          return saveItem.call(this, key, value);
+        };
+      });
+      await id('practice-exit').click();
+      await id('practice-unsaved-exit').waitFor();
+      await id('practice-continue').click();
+      await page.getByLabel('Table menu', { exact: true }).click();
+      await id('practice-menu-exit').click();
+      await id('practice-change').click();
       await id('practice-hatterika').click();
+      await id('practice-open-exit').click();
+      await id('practice-exit').click();
+      await id('guest-practice').waitFor();
       assert.equal((await save()).table.rounds.length, 1);
       const session = await (
         await page.request.post(site + '/auth/guest', { data: { display_name: 'Maya' } })
@@ -173,6 +221,12 @@ const site = process.env.TEST_WEB_URL;
       await id('public-hatterika').getByRole('button').click();
       await click('Join queue');
       await click('I’m ready');
+      await page.getByRole('button', { name: 'Game menu', exact: true }).click();
+      assert.equal(await id('game-preferences').getByRole('button').count(), 3);
+      assert.equal(await id('hatterika-menu-drawer').getByTestId('table-theme-picker').count(), 0);
+      await id('game-preference-theme').click();
+      await id('app-theme-sheet').waitFor();
+      await page.getByLabel('Close themes', { exact: true }).click();
       await bid(2, 'public');
       assert.deepEqual(errors, []);
       console.log('Practice and public clash playback passed');

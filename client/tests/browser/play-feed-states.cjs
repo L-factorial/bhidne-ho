@@ -51,7 +51,7 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
   await page.getByTestId('practice-callbreak').click();
   await page.getByTestId('practice-start').click();
   await page.getByTestId('callbreak-play-viewport').waitFor();
-  await page.getByLabel('Pause practice',{exact:true}).click();
+  await page.getByLabel('Exit practice',{exact:true}).click();
   await page.getByTestId('practice-exit').click();
   await page.waitForFunction(()=>!!localStorage.getItem('bhidne.practice.v1.account.u0'));
   assert.equal(await page.evaluate(()=>localStorage.getItem('bhidne.practice.v1.guest')),null);
@@ -123,7 +123,7 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
   const beforePublic=feedReads;
   await page.getByTestId('find-players').click();
   const publicPlay=page.getByTestId('public-play');
-  await publicPlay.getByText('2–5 players').waitFor();
+  await publicPlay.getByText('2–5 players',{exact:true}).waitFor();
   await publicPlay.getByText('4 players').waitFor();
   assert.equal(await publicPlay.getByRole('button',{name:'Find Marriage players'}).isDisabled(),false);
   assert.equal(await publicPlay.getByRole('button',{name:'Find Call Break players'}).isDisabled(),false);
@@ -200,6 +200,9 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
    await menu.click();
    const drawer=page.getByTestId(game+'-menu-drawer');
    await drawer.waitFor();
+   assert.equal(await drawer.getByTestId('game-preferences').getByRole('button').count(),3);
+   assert.equal(await drawer.getByText('Language',{exact:true}).count(),1);
+   assert.equal(await drawer.getByTestId('table-theme-picker').count(),0);
    await page.clock.runFor(350);
    assert.doesNotMatch(await drawer.innerText(),/chat|poke|ledger|table|room|invite|share|creator|queue/i);
    await page.screenshot({path:path.join(out,game+'-menu-'+width+'.png')});

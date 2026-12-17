@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GameModalRoot, GameModalContent } from '../components/GameModal';
 import { AppText as Text } from '../components/AppText';
 import { GameTableHeader } from '../components/GameTableHeader';
-import { TableThemePicker } from '../components/TableThemePicker';
 import { RulesSheet } from '../components/GameRules';
 import { RoomSheet } from '../components/RoomSheet';
 import { ActivityLine } from '../components/ActivityLine';
@@ -160,7 +159,6 @@ export function HatterikaGame({
                 />
               </View>
             )}
-            <TableThemePicker />
           </>
         )}
       </GameTableHeader>

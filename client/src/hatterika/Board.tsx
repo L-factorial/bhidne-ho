@@ -9,7 +9,8 @@ import { RoomSheet } from '../components/RoomSheet';
 import { RoundResultsTable } from '../components/RoundResultsTable';
 import { fonts, useTheme } from '../theme';
 import { ui } from '../i18n/copy';
-import { calloutStart, cancelledBids, roundTiming, tween, type Playback } from './roundPlayback';
+import { tween, type Playback } from './roundPlayback';
+import { calloutStart, cancelledBids, roundTiming } from './roundTiming';
 import { signed, type Table, type Player, type Reveal } from './table';
 
 export function Button({
@@ -223,6 +224,33 @@ function BidFace({ card, chosen = false }: { card: number; chosen?: boolean }) {
   );
 }
 
+function bidRule(value: number) {
+  return ui(value > 0 ? 'hatterika.high' : value < 0 ? 'hatterika.low' : 'hatterika.zero');
+}
+
+function BidHint({ value, onTable = false }: { value: number; onTable?: boolean }) {
+  const { colors: c } = useTheme();
+  return (
+    <>
+      <Text
+        style={{
+          color: onTable ? c.text : c.accent,
+          fontFamily: fonts.medium,
+          fontSize: onTable ? 13 : 16,
+          textAlign: 'center',
+        }}
+      >
+        {bidRule(value)}
+      </Text>
+      {value !== 0 && (
+        <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center' }}>
+          {ui('hatterika.clashes')}
+        </Text>
+      )}
+    </>
+  );
+}
+
 export function Board({
   table: t,
   me,
@@ -247,9 +275,9 @@ export function Board({
   const value = reveal?.value ?? (t.card ?? 0) + t.carry;
   const recipient = players.find((p) => p.id === reveal?.recipient);
   const outcomeColor = value > 0 ? c.success : c.danger;
-  const rule = ui(value > 0 ? 'hatterika.high' : value < 0 ? 'hatterika.low' : 'hatterika.zero');
+  const rule = bidRule(value);
   const duplicates = cancelledBids(reveal);
-  const timing = roundTiming(duplicates.size > 0);
+  const timing = roundTiming(reveal);
   const note = !decided
     ? rule
     : recipient
@@ -442,8 +470,16 @@ export function Board({
           );
         })}
         {t.card !== null || reveal ? (
-          <View style={{ width: players.length >= 4 ? '28%' : '40%', alignItems: 'center', gap: 4 }}>
-            <Text style={text}>{ui('hatterika.round', { number: t.rounds.length + (reveal ? 0 : 1) })}</Text>
+          <View style={{ width: '68%', alignItems: 'center' }}>
+            {/* Keep the scoring card centered regardless of the number of lines in either label. */}
+            <View style={{ position: 'absolute', bottom: '100%', paddingBottom: 4 }}>
+              <Text style={text}>{ui('hatterika.round', { number: t.rounds.length + (reveal ? 0 : 1) })}</Text>
+              {!reveal && !!t.carry && (
+                <Text style={text}>
+                  {signed(t.carry)} {signed(t.card!)}
+                </Text>
+              )}
+            </View>
             {/* Unmount the native flight transform before showing the next round's card. */}
             {flight ? (
               <Animated.View testID="hatterika-flight" style={flight}>
@@ -467,14 +503,15 @@ export function Board({
                 </Text>
               </View>
             )}
-            {!reveal && !!t.carry && (
-              <Text style={text}>
-                {signed(t.carry)} {signed(t.card!)}
-              </Text>
-            )}
-            <Text style={text} numberOfLines={2}>
-              {note}
-            </Text>
+            <View style={{ position: 'absolute', top: '100%', width: '100%', paddingTop: 5, gap: 2 }}>
+              {!reveal || !decided ? (
+                <BidHint value={value} onTable />
+              ) : (
+                <Text style={text} numberOfLines={2}>
+                  {note}
+                </Text>
+              )}
+            </View>
           </View>
         ) : (
           <Text style={[text, { maxWidth: '40%' }]}>{ui('hatterika.seats')}</Text>
@@ -629,9 +666,7 @@ export function Hand({
                     {ui('hatterika.total')} {signed(net)}
                   </Text>
                 )}
-                <Text style={{ color: c.accent, fontFamily: fonts.medium, textAlign: 'center' }}>
-                  {ui(net === 0 ? 'hatterika.zero' : net > 0 ? 'hatterika.high' : 'hatterika.low')}
-                </Text>
+                <BidHint value={net} />
               </View>
             </View>
           )}

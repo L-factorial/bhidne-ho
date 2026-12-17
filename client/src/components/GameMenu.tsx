@@ -9,7 +9,6 @@ import {Pressable, View} from 'react-native';
 import { visualStates, radii, fonts, useTheme } from '../theme';
 import type { RoomSnapshot } from '../screens/LiveGameTable';
 import { TableShareSheet } from './ShareLink';
-import { useLanguage } from '../i18n/LanguageProvider';
 
 export const PracticeConfigContext = createContext<(() => void) | undefined>(undefined);
 
@@ -23,7 +22,6 @@ export function GameMenu({ snapshot, close, rules, rulesConfig, history, poke, c
   const practiceConfig = useContext(PracticeConfigContext);
   const configure = snapshot.practice ? practiceConfig : rulesConfig;
   const { colors } = useTheme();
-  const { language, setLanguage } = useLanguage();
   const ended = snapshot.status === 'ended' || snapshot.table?.phase === 'ENDED';
   const [sharing, setSharing] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
@@ -64,14 +62,12 @@ export function GameMenu({ snapshot, close, rules, rulesConfig, history, poke, c
     {configure && row(ui("common.game_rules_config"), () => open(configure), false, undefined, undefined, 'options-outline')}
     {gameActions?.map(item => <View key={item.label}>{row(item.label, () => open(item.action))}</View>)}
     {gameContent}
-    {snapshot.practice ? row(ui('rooms.practice_pause'), () => open(back), false, undefined, undefined, 'pause-outline') : snapshot.public_play ? row(ui(snapshot.status === 'finished' ? 'rooms.back_to_public_play' : 'rooms.public_leave'),
+    {snapshot.practice ? null : snapshot.public_play ? row(ui(snapshot.status === 'finished' ? 'rooms.back_to_public_play' : 'rooms.public_leave'),
       () => open(back), false, undefined, undefined, 'exit-outline') : <>
     {section(ui("common.room"))}
     {snapshot.room_id && snapshot.match_id && <>{row(ui("rooms.share_table"), () => setSharing(true), ended, undefined, undefined, 'share-outline')}<TableShareSheet roomId={snapshot.room_id} matchId={snapshot.match_id} visible={sharing} onClose={() => setSharing(false)} /></>}
     {row(ui("common.back_to_room"), () => open(back), false, undefined, undefined, 'arrow-back-outline')}
     </>}
-    {section(ui("common.preferences"))}
-    {row(ui("common.language"), () => setLanguage(language === 'en' ? 'ne' : 'en'), false, undefined, language === 'ne' ? 'नेपाली' : ui("common.english"), 'language-outline')}
     {!snapshot.practice && !snapshot.public_play && <View style={{ marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderColor: colors.borderSubtle }}>
       <View style={{ paddingTop: 8 }}>{ended ? <>{row(snapshot.game_type === 'flush' ? ui("rooms.end_table") : ui("rooms.end_game"), () => {}, true)}{row(ui("rooms.leave_table"), () => {}, true)}</> : <>{leaveControl}{endControl || <View>{row(ui("rooms.end_game"), () => {}, true, undefined, undefined, "stop-circle-outline")}<Text style={{ color: colors.textMuted, fontFamily: fonts.body, fontSize: 13, paddingHorizontal: 8, paddingBottom: 12 }}>{ui("rooms.only_creator_can_end")}</Text></View>}</>}</View>
     </View>}

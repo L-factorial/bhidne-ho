@@ -12,10 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TableShareSheet } from './ShareLink';
 import { fonts, radii, typography, useTheme } from '../theme';
 import { HeaderProfileContext } from './AppHeader';
-import { CardThemePicker } from './CardThemePicker';
-import { RoomSheet } from './RoomSheet';
-import { ThemeAction } from './ThemeAction';
-import { LanguageToggle } from './LanguageToggle';
+import { GamePreferences, GamePreferenceSheet, type GamePreference } from './GamePreferences';
 import { HeaderAction } from './HeaderAction';
 import { ProfileModal } from './ProfileModal';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +34,7 @@ export function GameTableHeader({ practice, publicPlay, finished, title, tableNa
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const renderProfile = useContext(HeaderProfileContext);
-  const [cardThemesOpen, setCardThemesOpen] = useState(false);
+  const [preference, setPreference] = useState<GamePreference>();
   const [sharing, setSharing] = useState(false);
   useEffect(() => { if (!showShare) setSharing(false); }, [showShare]);
   useEffect(() => {
@@ -51,16 +48,17 @@ export function GameTableHeader({ practice, publicPlay, finished, title, tableNa
     return () => document.removeEventListener('keyup', escape, true);
   }, [open, !!drawerMetadata]);
   const menuControls=<View testID={`${game}-menu-settings`} style={{gap:10,paddingVertical:8}}>
+    {practice && <Pressable accessibilityRole="button" testID="practice-menu-exit" onPress={()=>{setOpen(false);onBack();}}
+      style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}}>
+      <Ionicons name="exit-outline" size={22} color={colors.accent}/>
+      <Text style={{color:colors.text,fontFamily:fonts.medium}}>{ui('rooms.practice_leave')}</Text>
+    </Pressable>}
     {!publicPlay && !!roomId && !!matchId && <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.share_table_link_or_code')} onPress={()=>{setOpen(false);setSharing(true);}} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}}><Ionicons name="share-outline" size={22} color={colors.accent}/><Text style={{color:colors.text,fontFamily:fonts.medium}}>{ui('rooms.share_table')}</Text></Pressable>}
     {renderProfile && <HeaderAction icon="profile" label={t('common.profile')} compact={false} onPress={()=>{setOpen(false);setProfileOpen(true);}} />}
-    <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Text style={{color:colors.text}}>{ui('common.theme')}</Text><ThemeAction /></View>
-    <Pressable accessibilityRole="button" accessibilityLabel={ui('common.choose_card_theme')} onPress={()=>{setOpen(false);setCardThemesOpen(true);}} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}}><Ionicons name="albums-outline" size={22} color={colors.accent}/><Text style={{color:colors.text,fontFamily:fonts.medium}}>{ui('common.card_theme')}</Text></Pressable>
-    <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Text style={{color:colors.text}}>{ui('common.language_label')}</Text><LanguageToggle /></View>
+    <GamePreferences open={choice => {setOpen(false); setPreference(choice);}} />
   </View>;
   return <>
-    <RoomSheet visible={cardThemesOpen} title={ui('common.card_theme')} closeLabel={ui('common.close_card_themes')} testID="game-card-theme-sheet" presentation="dialog" onClose={()=>setCardThemesOpen(false)}>
-      <CardThemePicker />
-    </RoomSheet>
+    {preference && <GamePreferenceSheet choice={preference} close={() => setPreference(undefined)} />}
     <View testID={`${game}-${mobile && mobileTestIds ? 'mobile-' : ''}header`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.borderSubtle }}>
       <View style={{flexDirection:'row',alignItems:'center',flexShrink:0}}>
         <BrandLogo />
@@ -70,9 +68,10 @@ export function GameTableHeader({ practice, publicPlay, finished, title, tableNa
         <Text numberOfLines={1} style={{fontFamily:fonts.body,fontSize:11,color:colors.textMuted}}>{practice ? ui('rooms.bot_practice') : publicPlay ? ui('rooms.public_play') : tableHeaderLocation(roomName, tableName || (roomName ? title : ''), path)}</Text>
       </View>
       <View style={{flexShrink:0,flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:4,minWidth:88}}>
-      <Pressable accessibilityRole="button" accessibilityLabel={practice ? ui('rooms.practice_pause') : publicPlay ? ui(finished ? 'rooms.back_to_public_play' : 'rooms.public_leave') : t('common.backToLobby')} onPress={onBack}
-        style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.medium, backgroundColor: pressed ? colors.surfaceRaised : 'transparent' })}>
-        <Ionicons name={practice ? 'pause' : 'arrow-back'} size={22} color={colors.text} />
+      <Pressable testID={practice ? 'practice-open-exit' : undefined} accessibilityRole="button" accessibilityLabel={practice ? ui('rooms.practice_leave') : publicPlay ? ui(finished ? 'rooms.back_to_public_play' : 'rooms.public_leave') : t('common.backToLobby')} onPress={onBack}
+        style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.medium, backgroundColor: pressed ? colors.surfaceRaised : 'transparent' })}>
+        {practice ? <Text style={{fontFamily:fonts.medium,color:colors.accent,fontSize:15}}>{ui('rooms.practice_exit_short')}</Text>
+          : <Ionicons name="arrow-back" size={22} color={colors.text} />}
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={publicPlay ? ui('rooms.public_game_menu') : t('common.tableMenu')} accessibilityState={{ expanded: open }} onPress={() => setOpen(v => !v)}
         style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft, borderRadius: radii.medium }}>

@@ -102,8 +102,9 @@ export function Practice({
   const player = (i: number) => (i && match ? botName(match.bots[i - 1], me) : me);
   const round = match?.round,
     finished = !!round?.winners;
-  const playing = !!match && !finished && !paused;
-  const c = playing ? theme.colors : lobbyColors;
+  const atTable = !!match && !finished;
+  const playing = atTable && !paused;
+  const c = atTable || hatterika ? theme.colors : lobbyColors;
   useEffect(() => {
     let alive = true;
     mounted.current = true;
@@ -137,7 +138,7 @@ export function Practice({
       });
     const sub = AppState.addEventListener('change', (state) => {
       setActive(state === 'active');
-      if (state !== 'active' && latest.current) pause(true);
+      if (state !== 'active' && latest.current && !latest.current.round.winners) pause(true);
     });
     return () => {
       alive = false;
@@ -148,11 +149,7 @@ export function Practice({
 
   useEffect(() => {
     if (!hatterika) return;
-    writes = writes
-      .then(() => AsyncStorage.setItem(key + '.hatterika', JSON.stringify(practice)))
-      .catch(() => {
-        if (mounted.current) setStorageError(true);
-      });
+    void persist(practice, key + '.hatterika');
   }, [hatterika, practice, key]);
 
   function commit(next: Match) {
@@ -170,35 +167,43 @@ export function Practice({
     setProgress(updated);
     void persist(updated);
   }
-  function persist(data: Progress) {
-    const pending = writes.then(() => AsyncStorage.setItem(key, JSON.stringify(data)));
+  function persist(data: Progress | PracticeTable, storageKey = key) {
+    const pending = writes.then(() => AsyncStorage.setItem(storageKey, JSON.stringify(data)));
     writes = pending.catch(() => {
       if (mounted.current) setStorageError(true);
     });
     return pending;
   }
 
+  async function leavePractice(destination: () => void) {
+    if (leaving.current || !progress) return;
+    leaving.current = true;
+    try {
+      if (hatterika) await persist(practice, key + '.hatterika');
+      else await persist(progress);
+      if (mounted.current) {
+        setStorageError(false);
+        destination();
+      }
+    } catch {
+      // Keep the game available and show the storage warning before any unsaved exit.
+    } finally {
+      leaving.current = false;
+    }
+  }
+
   async function openOnline(target?: Invitation) {
     if (!online || leaving.current || latest.current !== match) return;
     const alert = online.feed.current();
     if (!alert) return;
-    if (!match || finished || !progress) return online.open(target);
-    // Stop timers and flush this exact hand before dismissing the practice modal.
+    if ((!hatterika && !atTable) || !progress) return online.open(target);
     edit(false);
-    leaving.current = true;
     pause(true);
-    try {
-      await persist(progress);
-      if (!mounted.current) return;
-      setStorageError(false);
+    await leavePractice(() => {
       const current = online.feed.current();
       if (current?.id === alert.id && (current.kind !== 'offer' || current.expires > Date.now()))
         online.open(target);
-    } catch {
-      // persist reports storage failure. Leave the hand paused for a retry.
-    } finally {
-      leaving.current = false;
-    }
+    });
   }
   useEffect(() => {
     if (editing || !match || !playing || !active || !match.round.turn) return;
@@ -223,6 +228,7 @@ export function Practice({
   }, [match, playing, active, editing]);
 
   function picker() {
+    showHatterika(false);
     latest.current = undefined;
     setMatch(undefined);
     choose(undefined);
@@ -231,11 +237,11 @@ export function Practice({
     setError(false);
   }
   function back() {
-    if (hatterika) showHatterika(false);
+    if (leaving.current) return;
+    if (paused) pause(false);
     else if (editing) edit(false);
     else if (replace) confirm(false);
-    else if (playing) pause(true);
-    else if (paused) pause(false);
+    else if (hatterika || playing) pause(true);
     else if (game) picker();
     else onExit();
   }
@@ -281,6 +287,26 @@ export function Practice({
     <Text accessibilityRole="alert" style={{ color: c.danger }}>
       {ui('rooms.practice_storage')}
     </Text>
+  );
+  const inProgress = hatterika ? !!practice.table.match && !practice.table.finished : atTable;
+  const exitDialog = paused && (
+    <RoomSheet
+      visible
+      presentation="dialog"
+      testID="practice-exit-dialog"
+      title={ui('rooms.practice_leave_title')}
+      closeLabel={ui('common.cancel')}
+      onClose={back}
+    >
+      <View style={{ gap: 12 }}>
+        {error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{ui('rooms.practice_invalid')}</Text>}
+        {storageError ? alert : inProgress && <Text style={detail}>{ui('rooms.practice_resume_hint')}</Text>}
+        {button('exit', ui(inProgress ? 'rooms.practice_exit' : 'rooms.practice_leave'), () => void leavePractice(onExit), true)}
+        {button('change', ui('rooms.practice_change'), () => void leavePractice(picker))}
+        {button('continue', ui(inProgress ? 'rooms.practice_resume' : 'common.cancel'), back)}
+        {storageError && button('unsaved-exit', ui('rooms.practice_discard_exit'), onExit)}
+      </View>
+    </RoomSheet>
   );
   const current = round?.config ?? preferences;
   const scores = round?.game === 'marriage' && finished ? marriageScores(round) : [];
@@ -363,7 +389,7 @@ export function Practice({
       error: error ? ui('rooms.practice_invalid') : '',
       onBack: back,
       onAction: (command: string, payload?: object) => {
-        if (latest.current === m && !m.round.turn) commit(step(m, { command, payload }));
+        if (!paused && latest.current === m && !m.round.turn) commit(step(m, { command, payload }));
       },
       onStart: noop,
       onSave: noop,
@@ -382,37 +408,40 @@ export function Practice({
   if (hatterika)
     return (
       <GameModalRoot visible onRequestClose={back} animationType="fade">
-        <ThemeContext.Provider value={theme}>
-          <GameModalContent>
-            {alert}
-            <HatterikaGame
-              mode="practice"
-              table={practice.table}
-              me="0"
-              busy={false}
-              path={ui('rooms.bot_practice')}
-              close={back}
-              send={async (kind, card) => {
-                setPractice((state) => practiceMove(state, kind, card));
-                return true;
-              }}
-            >
-              {active && (
-                <PracticeBids
-                  key={practice.table.match + '-' + practice.table.rounds.length}
-                  table={practice.table}
-                  update={setPractice}
-                />
-              )}
-            </HatterikaGame>
-          {online && <PracticeBanner feed={online.feed} open={openOnline} />}
-          </GameModalContent>
-        </ThemeContext.Provider>
+        <HeaderHomeContext.Provider value={back}>
+          <ThemeContext.Provider value={theme}>
+            <GameModalContent>
+              {alert}
+              <HatterikaGame
+                mode="practice"
+                table={practice.table}
+                me="0"
+                busy={paused}
+                path={ui('rooms.bot_practice')}
+                close={back}
+                send={async (kind, card) => {
+                  setPractice((state) => practiceMove(state, kind, card));
+                  return true;
+                }}
+              >
+                {active && !paused && (
+                  <PracticeBids
+                    key={practice.table.match + '-' + practice.table.rounds.length}
+                    table={practice.table}
+                    update={setPractice}
+                  />
+                )}
+              </HatterikaGame>
+              {exitDialog}
+              {online && <PracticeBanner feed={online.feed} open={openOnline} />}
+            </GameModalContent>
+          </ThemeContext.Provider>
+        </HeaderHomeContext.Provider>
       </GameModalRoot>
     );
   return (
     <GameModalRoot visible onRequestClose={back} animationType="fade">
-      <HeaderHomeContext.Provider value={playing ? back : onExit}>
+      <HeaderHomeContext.Provider value={atTable ? back : onExit}>
         <View
           testID="practice"
           style={{
@@ -421,16 +450,17 @@ export function Practice({
             paddingBottom: insets.bottom,
             paddingLeft: insets.left,
             paddingRight: insets.right,
-            backgroundColor: playing ? theme.colors.background : c.background,
+            backgroundColor: c.background,
           }}
         >
           {alert}
-          {playing && match ? (
+          {atTable && match ? (
             <ThemeContext.Provider value={theme}>
               <PracticeConfigContext.Provider value={() => edit(true)}>
                 <GameModalContent>
                   {table(match)}
                   {settings}
+                  {exitDialog}
                 </GameModalContent>
               </PracticeConfigContext.Provider>
             </ThemeContext.Provider>
@@ -512,80 +542,66 @@ export function Practice({
                       <Text accessibilityRole="header" style={title}>
                         {gameLabel(game)}
                       </Text>
-                      {match && round ? (
-                        round.winners ? (
-                          <>
-                            <Text style={title}>
-                              {ui(round.winners.includes(0) ? 'rooms.practice_win' : 'rooms.practice_result')}
-                            </Text>
-                            <Text style={label}>
-                              {ui('rooms.practice_winner', { name: round.winners.map(player).join(', ') })}
-                            </Text>
-                            {Array.from({ length: countFor(match) }, (_, i) => (
-                              <View key={i} style={{ ...row, justifyContent: 'space-between' }}>
-                                <Text style={label}>{player(i)}</Text>
-                                {round.game === 'callbreak' ? (
-                                  <Text style={detail}>
-                                    {ui('rooms.practice_bid', { bid: round.bids[i], won: round.won[i] })} ·{' '}
-                                    {(round.scores[i] / 10).toFixed(1)}
-                                  </Text>
-                                ) : round.game === 'flush' ? (
-                                  <Text style={detail}>
-                                    {round.hands[i].map((face) => physicalLabel('D0:' + face)).join('  ')} ·{' '}
-                                    {(round.winners?.includes(i)
-                                      ? round.players.reduce((n, p) => n + p.total_contribution, 0)
-                                      : 0) - round.players[i].total_contribution}
-                                  </Text>
-                                ) : (
-                                  <Text style={detail}>
-                                    {round.seats[i].folded
-                                      ? ui('flush.folded')
-                                      : ui(
-                                          round.seats[i].seen ? 'marriage.maal_seen' : 'marriage.maal_not_seen'
-                                        )}{' '}
-                                    · {scores[i]}
-                                  </Text>
-                                )}
-                              </View>
-                            ))}
-                            {round.game === 'marriage' && round.winning && (
-                              <>
-                                <Text style={label}>{ui('marriage.final_combo')}</Text>
-                                {round.tiplu && (
-                                  <Text style={detail}>
-                                    {ui('marriage.maal')} · {physicalLabel(round.tiplu.card_id)}
-                                  </Text>
-                                )}
-                                <MarriageMeldCards groups={round.winning} />
-                              </>
-                            )}
-                            {button(
-                              'again',
-                              ui('rooms.play_again'),
-                              () => commit(start(game, round.difficulty, countFor(match), me, round.config)),
-                              true
-                            )}
-                            {button('change', ui('rooms.practice_change'), picker)}
-                            {onSignIn &&
-                              button('online', ui('rooms.practice_online'), () => {
-                                onExit();
-                                onSignIn();
-                              })}
-                            {button('exit', ui('common.back'), onExit)}
-                          </>
-                        ) : (
-                          <>
-                            <Text style={{ ...label, textAlign: 'center' }}>{ui('rooms.practice_paused')}</Text>
-                            {error && (
-                              <Text accessibilityRole="alert" style={{ color: c.danger }}>
-                                {ui('rooms.practice_invalid')}
-                              </Text>
-                            )}
-                            {button('continue', ui('rooms.practice_resume'), () => pause(false), true)}
-                            {button('change', ui('rooms.practice_change'), picker)}
-                            {button('exit', ui(storageError ? 'common.back' : 'rooms.practice_exit'), onExit)}
-                          </>
-                        )
+                      {match && round?.winners ? (
+                        <>
+                          <Text style={title}>
+                            {ui(round.winners.includes(0) ? 'rooms.practice_win' : 'rooms.practice_result')}
+                          </Text>
+                          <Text style={label}>
+                            {ui('rooms.practice_winner', { name: round.winners.map(player).join(', ') })}
+                          </Text>
+                          {Array.from({ length: countFor(match) }, (_, i) => (
+                            <View key={i} style={{ ...row, justifyContent: 'space-between' }}>
+                              <Text style={label}>{player(i)}</Text>
+                              {round.game === 'callbreak' ? (
+                                <Text style={detail}>
+                                  {ui('rooms.practice_bid', { bid: round.bids[i], won: round.won[i] })} ·{' '}
+                                  {(round.scores[i] / 10).toFixed(1)}
+                                </Text>
+                              ) : round.game === 'flush' ? (
+                                <Text style={detail}>
+                                  {round.hands[i].map((face) => physicalLabel('D0:' + face)).join('  ')} ·{' '}
+                                  {(round.winners?.includes(i)
+                                    ? round.players.reduce((n, p) => n + p.total_contribution, 0)
+                                    : 0) - round.players[i].total_contribution}
+                                </Text>
+                              ) : (
+                                <Text style={detail}>
+                                  {round.seats[i].folded
+                                    ? ui('flush.folded')
+                                    : ui(
+                                        round.seats[i].seen ? 'marriage.maal_seen' : 'marriage.maal_not_seen'
+                                      )}{' '}
+                                  · {scores[i]}
+                                </Text>
+                              )}
+                            </View>
+                          ))}
+                          {round.game === 'marriage' && round.winning && (
+                            <>
+                              <Text style={label}>{ui('marriage.final_combo')}</Text>
+                              {round.tiplu && (
+                                <Text style={detail}>
+                                  {ui('marriage.maal')} · {physicalLabel(round.tiplu.card_id)}
+                                </Text>
+                              )}
+                              <MarriageMeldCards groups={round.winning} />
+                            </>
+                          )}
+                          {button(
+                            'again',
+                            ui('rooms.play_again'),
+                            () => commit(start(game, round.difficulty, countFor(match), me, round.config)),
+                            true
+                          )}
+                          {button('change', ui('rooms.practice_change'), picker)}
+                          {onSignIn &&
+                            button('online', ui('rooms.practice_online'), () => {
+                              onExit();
+                              onSignIn();
+                            })}
+                          {button('exit', ui('rooms.practice_leave'), onExit)}
+                        </>
                       ) : (
                         <>
                           <Text style={{ ...detail, textAlign: 'center' }}>{ui(`rooms.practice_${game}`)}</Text>
