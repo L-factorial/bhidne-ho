@@ -64,7 +64,7 @@ export type RoomSnapshot = {
   table_id?:string;table_revision?:number;durable_game_id?:string|null;
   status: 'empty' | 'waiting' | 'playing' | 'finished' | 'ended'; match_id?: string; capacity?: number;
   players?: { player_id: number; user_id: string; display_name?: string; avatar_url?: string; connected?: boolean | null }[]; your_player_id?: number | null; can_join?: boolean;
-  play_mode?: PlayMode; remaining_ms?: number | null; error?: string | null;
+  play_mode?: PlayMode; public_play?: boolean; rating?: number; rating_change?: number; public_misses?: number; remaining_ms?: number | null; error?: string | null;
   game?: { revision: number; hand_review_phase_id?: string | null; phase: string; finished: boolean; winners: number[]; turn: { player_id: number | null };
     dealer_selection?: { complete: boolean; current_player: number | null; dealer: number | null;
       available_positions: number[]; picks: { player_id: number; position: number; card: string }[] } | null;
@@ -138,13 +138,13 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
     ? `${handDealKey}:${game?.phase}:${isTurn}:${game?.current_trick?.trick_number || deal?.tricks_completed || 0}` : null;
   const cards = useCallBreakHand({ deal: handDealKey, turn: !reveal && !busy ? promptKey : null,
     revision: game?.revision ?? 0, hand: mine?.hand ?? [], busy, error, keepCollapsed: stats.open }, onAction);
-  const header = <><GameTableHeader showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+  const header = <><GameTableHeader publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
     drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
     {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
       rules={() => setRulesOpen(true)} rulesConfig={() => setConfigOpen(true)} poke={() => setPokeTarget(null)} pokePlayer={setPokeTarget} canPoke={social.connected} />}
   </GameTableHeader><ActivityLine active={requestActive || !liveEffects.ready} /></>;
   const gameRules = <><GameRules snapshot={snapshot} visible={rulesOpen} onClose={() => setRulesOpen(false)} /><GameDetails configOpen={configOpen} onCloseConfig={() => setConfigOpen(false)} snapshot={snapshot} busy={busy} onSave={onSave} menu /></>;
-  const socialOverlay = !ended && pokeTarget !== undefined && <PokeComposer recipient={pokeTarget} recipientName={snapshot.players?.find(p => p.player_id === pokeTarget)?.display_name} phrases={social.phrases} connected={social.connected}
+  const socialOverlay = !snapshot.public_play && !ended && pokeTarget !== undefined && <PokeComposer recipient={pokeTarget} recipientName={snapshot.players?.find(p => p.player_id === pokeTarget)?.display_name} phrases={social.phrases} connected={social.connected}
     onClose={() => setPokeTarget(undefined)} onSave={social.save} onSend={async text => {
       await social.send(pokeTarget, text);
       setPokeNotice({ player: pokeTarget === null ? null : playerName(pokeTarget), at: Date.now() });
@@ -164,7 +164,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
       {!!error && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error, 'feedback')}</Text>}
     </FittedGameTable></GameStats>{snapshot.your_player_id && <WaitingHandArea />}{socialOverlay}
   </View>;
-  if (!ended && (snapshot.round_review || game.finished) && !reveal) return <View style={styles.page}><ThemeBackdrop />{header}{gameRules}<GameStats snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}><RoundSummary formation={game.finished ? <PreGameTable snapshot={snapshot}>{startCue}</PreGameTable> : undefined}
+  if (!ended && (snapshot.round_review || game.finished) && !reveal) return <View style={styles.page}><ThemeBackdrop />{header}{gameRules}<GameStats snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}><RoundSummary formation={!snapshot.public_play && game.finished ? <PreGameTable snapshot={snapshot}>{startCue}</PreGameTable> : undefined}
     snapshot={snapshot} busy={busy} error={error || (snapshot.error ? playerError(snapshot.error) : '')} onContinue={onNextDeal} onBack={onBack} onNewGame={onNewGame}
     hideNavigation controls={game.finished ? null : snapshot.round_review?.can_continue ? <View testID="callbreak-center-next-deal" style={{ minHeight: 160, alignItems: 'center', justifyContent: 'center' }}>
       <Pressable accessibilityRole="button" accessibilityLabel={ui("callbreak.start_next_deal")} disabled={busy} onPress={onNextDeal} style={styles.button}><ActionCue active={!busy} style={styles.buttonText}>{ui("callbreak.start_next_deal")}</ActionCue></Pressable>

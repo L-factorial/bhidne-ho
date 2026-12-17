@@ -15,6 +15,10 @@ all:
     load_balancer_private_ips: []
     postgres_private_ip: 10.104.0.9
     redis_private_ip: 10.104.0.8
+    # Public app signing identifiers for email links. Leave empty for browser only.
+    apple_app_id_prefix: ''
+    android_application_id: ''
+    android_signing_sha256: ''
     client_origin: https://prod.bhidne-ho.lfactorial.com
     deployment_public_key: REPLACE_DEDICATED_GITHUB_DEPLOY_PUBLIC_KEY
   children:

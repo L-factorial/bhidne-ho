@@ -185,6 +185,7 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
         @app.get('/support', include_in_schema=False)
         @app.get('/terms', include_in_schema=False)
         @app.get('/community-rules', include_in_schema=False)
+        @app.get('/verify-email/', include_in_schema=False)
         @app.get('/delete-account', include_in_schema=False)
         async def delete_account_page():
             return FileResponse(web / 'index.html', headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})

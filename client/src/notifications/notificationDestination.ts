@@ -1,5 +1,13 @@
 import type {Invitation} from '../multiplayer/invitations.ts';
 
+// Direct APNs puts our fields alongside aps. Expo's iOS content.data only
+// contains a nested body, while Android normally provides the fields directly.
+export function pushData(request:import('expo-notifications').NotificationRequest) {
+  const {content,trigger}=request;
+  if (content.data?.type === 'bhidne_notification' || !trigger || !('type' in trigger) || trigger.type !== 'push') return content.data;
+  return trigger.payload ?? trigger.remoteMessage?.data ?? content.data;
+}
+
 const actions=new Set(['ready','bid','play','shuffle','cut','deal','review','declare','draw','discard','finish','bet','side_show']);
 const friends=new Set(['friend_request','friend_requested','friend_accepted','friend_rejected']);
 const id=(value:unknown,max:number)=>typeof value==='string'&&new RegExp(`^[A-Za-z0-9_-]{1,${max}}$`).test(value);
@@ -8,6 +16,8 @@ export function pushDestination(data:unknown,eventId:string):Invitation|null {
   const value=data as Record<string,unknown>;
   if(value.type!=='bhidne_notification'||!id(value.user_id,128)||typeof value.kind!=='string')return null;
   const kind=value.kind;
+  if (['callbreak_match_offer','marriage_match_offer','public_match_started'].includes(kind))
+    return {roomId:'', recipientId:value.user_id as string, notificationKind:'public_play', eventId};
   if(kind==='chat'&&value.scope!==undefined){
     if(value.room_id===''&&value.scope!=='direct')return null;
     if(value.scope==='room'&&value.match_id!==undefined)return null;

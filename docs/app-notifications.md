@@ -1,8 +1,13 @@
 # Native app notifications
 
 The distributed runtime supports direct APNs delivery for iOS and FCM HTTP v1
-delivery for Android. Nothing uses the Expo push relay. Browser, chat and poke
-notifications are outside this release.
+delivery for Android. Nothing uses the Expo push relay. Browser push is outside this release.
+
+When a user taps a push, the app reads the destination from the notification
+content or the original APNs/FCM payload. It dismisses that single OS request
+and keeps the destination through sign-in. The signed-in account must match
+the recipient. Navigation uses the current server state, and invitations still
+require explicit acceptance. Handling an older tap cannot clear a newer response.
 
 ## Server configuration
 

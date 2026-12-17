@@ -1,0 +1,71 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {useVisibleActivity} from '../components/useVisibleActivity';
+import type {RoomSnapshot} from '../screens/LiveGameTable';
+import {ApiError, sharedRequest} from './api';
+import type {PublicGame} from './publicGames';
+import type {Session} from './session';
+
+type PublicState = {
+  status: 'idle'|'queued'|'offered'|'confirmed'|'cooldown'|'starting'|'playing'|'finished'|'abandoned';
+  waiting?: Partial<Record<PublicGame, number>>;
+  nickname?: string; game?: PublicGame; request_id?: string; offer_id?: string; seconds?: number;
+  size?: number; confirmed?: number; position?: number; match_id?: string; snapshot?: RoomSnapshot;
+};
+
+export function publicRequestId() {
+  // Non-secret retry identifier. Authentication comes from the session.
+  return globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, x => {
+    const n = Math.floor(Math.random()*16);
+    return (x === 'x' ? n : (n & 3) | 8).toString(16);
+  });
+}
+
+export function usePublicPlay(session: Session, viewing: boolean) {
+  const foreground = useVisibleActivity(true);
+  const [state, update] = useState<PublicState>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const [expires, setExpires] = useState(0);
+  const running = useRef<{controller: AbortController; write: boolean} | null>(null);
+  const send = useCallback(async (operation = '', body?: object) => {
+    if (running.current?.write || (running.current && !operation)) return;
+    running.current?.controller.abort();
+    const controller = new AbortController();
+    running.current = {controller, write: !!operation};
+    if (operation) { setBusy(true); setRejected(false); }
+    try {
+      const result = await sharedRequest<PublicState>('/distributed/public-play' + (operation ? '/' + operation : ''),
+        session, body, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!result?.status) throw Error();
+      update(result);
+      setExpires(Date.now() + (result.seconds ?? 0)*1000);
+      setError(false);
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        if (operation === 'join') return reason instanceof ApiError && reason.status === 422 ? 'invalid' as const : 'failed' as const;
+        if (operation) setRejected(true);
+        else setError(true);
+      }
+    } finally {
+      if (running.current?.controller === controller) {
+        running.current = null;
+        setBusy(false);
+      }
+    }
+  }, [session.token]);
+  useEffect(() => () => {
+    running.current?.controller.abort();
+    running.current = null;
+  }, [send]);
+  const delay = state?.status === 'playing' && viewing ? 1000 :
+    state?.status === 'idle' || !state ? (viewing ? 5000 : 15000) : 2000;
+  useEffect(() => {
+    if (!foreground) return;
+    void send();
+    const timer = setInterval(() => void send(), delay);
+    return () => clearInterval(timer);
+  }, [foreground, delay, viewing, send]);
+  return {state, busy, error, rejected, expires, send};
+}

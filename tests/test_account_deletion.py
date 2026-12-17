@@ -326,7 +326,7 @@ async def test_distributed_gateways_share_deletion_revocation(database,monkeypat
             assert verification
             await recovery.service.verify_email(verification['token'])
             reply=await first.post('/auth/deletion/request',headers=headers,
-                json={'current_password':'long-password'})
+                json={'current_password':'long-new-password'})
             assert reply.status_code==202,reply.text
             assert (await second.get('/auth/me',headers=headers)).status_code==200
             import asyncio
@@ -357,3 +357,22 @@ async def test_guest_and_social_only_proofs_require_the_bound_session(recovery_d
     with pytest.raises(DeletionError):await deletion.request(social.user_id,session_token=guest.token)
     result=await deletion.request(social.user_id,session_token=social.token)
     assert result['status']=='pending'
+
+
+async def test_public_ratings_erased_after_finished_game(recovery_database):
+    from app.durable_games.public_play import PublicPlay
+    pool = recovery_database
+    auth,a,recovery,deletion = await setup(pool)
+    b = await auth.sign_up('other_rating_player','original-password')
+    uid, other = UUID(a.user_id[5:]), UUID(b.user_id[5:])
+    service = PublicPlay(pool)
+    async with pool.connection() as db, db.transaction():
+        await service._create(db, 'marriage', 1, [uid,other])
+    match = UUID((await service.state(uid))['match_id'])
+    await service.exit(uid, match)
+    await deletion.request(a.user_id,password='original-password')
+    await clean(pool,recovery,a.user_id)
+    assert (await pool.execute('SELECT player_id FROM public_rank_aliases')).rows == [(other,)]
+    assert (await pool.execute('SELECT player_id FROM public_rating_results')).rows == [(other,)]
+    assert str(uid) not in str((await pool.execute('SELECT checkpoint,nicknames FROM public_matches')).rows)
+    assert (await service.state(other))['status'] == 'finished'

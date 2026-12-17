@@ -17,7 +17,8 @@ export function MarriageAnnouncements({ snapshot, suspended = false }: { snapsho
   const { colors: c } = useTheme();
   const chatOpen = (useTableSocial()?.overlayOpen ?? false) || suspended;
   const pub = snapshot.marriage?.public;
-  const events = pub ? marriageAnnouncements(pub) : [];
+  const viewerId = snapshot.marriage?.private?.player_id;
+  const events = pub ? marriageAnnouncements(pub, viewerId) : [];
   const seen = useRef<Set<string> | null>(null);
   const [queue, setQueue] = useState<MarriageAnnouncement[]>([]);
   const [review, setReview] = useState<MarriageAnnouncement | null>(null);
@@ -32,7 +33,7 @@ export function MarriageAnnouncements({ snapshot, suspended = false }: { snapsho
     if (!seen.current) seen.current = new Set();
     events.forEach(event => seen.current!.add(event.id));
     if (fresh.length) setQueue(previous => fresh.some(e => e.kind === 'win') ? fresh.filter(e => e.kind === 'win') : [...previous, ...fresh]);
-  }, [pub]);
+  }, [pub, viewerId]);
   useEffect(() => {
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduced(value); }).catch(() => {});

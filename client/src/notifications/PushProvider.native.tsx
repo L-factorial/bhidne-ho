@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useRef,useState} from 'react';
 import {AppState,Platform} from 'react-native';
 import * as Notifications from 'expo-notifications';
 import {getIosPushNotificationServiceEnvironmentAsync,getIosApplicationReleaseTypeAsync,ApplicationReleaseType} from 'expo-application';
+import {pushData} from './notificationDestination';
 import {registerIosDevice,PushSetupError} from './nativeRegistration';
 import {request} from '../multiplayer/api';
 import {readAuthValue,writeAuthValue} from '../auth/storage';
@@ -13,7 +14,7 @@ import {defaultPushPreferences,notificationTarget,type PushState,type PushPrefer
 const Context=createContext<PushState|null>(null);
 let foreground:{user:string;match:string|null;sound:boolean}|null=null;
 Notifications.setNotificationHandler({handleNotification:async notification=>{
-  const target=notificationTarget(notification.request.content.data,foreground?.user??null);
+  const target=notificationTarget(pushData(notification.request),foreground?.user??null);
   const show=!!target&&(!foreground?.match||target.matchId!==foreground.match);
   return {shouldShowBanner:show,shouldShowList:show,shouldSetBadge:false,shouldPlaySound:show&&!!foreground?.sound};
 }});

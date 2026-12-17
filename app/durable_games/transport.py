@@ -4,6 +4,8 @@ import json
 import time
 import logging
 from uuid import UUID, uuid4
+from typing import Literal
+from app.models.action import ReliableActionCommand
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.encoders import jsonable_encoder
@@ -20,6 +22,19 @@ from .delivery_store import client_identity, sequence
 from .socket_session import SocketSession
 
 
+class ExitRequest(Record):
+    match_id: UUID
+
+
+class QueueRequest(Record):
+    game: Literal['marriage', 'callbreak']
+    id: UUID
+
+
+class JoinRequest(QueueRequest):
+    nickname: str = Field(max_length=80)
+
+
 class Submission(Record):
     target: LaneTarget
     body: InboxRequest
@@ -29,7 +44,7 @@ class InvitationEligibility(Record):
     player_ids: list[str] = Field(min_length=1, max_length=20)
 
 
-def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads=None, catalog=None,
+def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads=None, catalog=None, public_play=None,
                   presence=None, presence_room=None, admission=None,
                   session_check_interval=5.0, session_check_timeout=2.0, ephemeral=None, session_connections=None):
     """All dependencies are explicit; origins is an exact allowlist for browsers.
@@ -76,6 +91,46 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
         except TimeoutError:
             # Timeout says nothing about whether the transaction committed.
             raise HTTPException(503, 'Outcome unknown; retain the original command ID.') from None
+
+    if public_play is not None:
+        @router.get('/public-play')
+        async def public_state(request: Request):
+            player = user_uuid(await http_actor(request))
+            return await execute(lambda: public_play.state(player))
+
+        @router.get('/public-play/leaderboard')
+        async def leaderboard(request: Request, game: Literal['marriage', 'callbreak'],
+                              period: Literal['all', 'weekly', 'monthly'] = 'all'):
+            from .public_ratings import standings
+            player = user_uuid(await http_actor(request))
+            return await execute(lambda: standings(public_play.pool, player, game, period))
+
+        @router.post('/public-play/{operation}')
+        async def public_command(request: Request, operation: Literal['join', 'leave', 'accept', 'decline', 'action', 'exit']):
+            player = user_uuid(await http_actor(request))
+
+            async def work():
+                raw = bytearray()
+                async for chunk in request.stream():
+                    raw.extend(chunk)
+                    if len(raw) > 65536:
+                        raise HTTPException(413, 'Public command exceeds limit.')
+                if operation == 'action':
+                    await public_play.act(player, ReliableActionCommand.model_validate_json(bytes(raw)))
+                elif operation == 'exit':
+                    await public_play.exit(player, ExitRequest.model_validate_json(bytes(raw)).match_id)
+                else:
+                    data = (JoinRequest if operation == 'join' else QueueRequest).model_validate_json(bytes(raw))
+                    queue = public_play.queues[data.game]
+                    if operation == 'join':
+                        if not await queue.join(player, data.id, nickname=data.nickname):
+                            raise DurableGameConflict('Already playing')
+                    elif operation == 'leave':
+                        await queue.leave(player, data.id)
+                    else:
+                        await queue.respond(player, data.id, accept=operation == 'accept')
+                return await public_play.state(player)
+            return await execute(work)
 
     @router.post('/commands')
     async def submit(request: Request):

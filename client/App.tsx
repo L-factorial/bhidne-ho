@@ -40,7 +40,7 @@ function AppContent() {
   const { colors } = useTheme();
   const [invitation, setInvitation] = useState<Invitation | null>(() => Platform.OS === 'web' ? readInvitation(globalThis.location.href) : null);
   const [inRooms, setInRooms] = useState(() => !!readSession(apiUrl) || !!invitation);
-  const acknowledgePush=usePushNavigation(target => {setInvitation(target);setInRooms(true);setPolicy(null);setDeletionOpen(false);});
+  const acknowledgePush=usePushNavigation(target => {setInvitation(target);setInRooms(true);setPolicy(null);setDeletionOpen(false);setRecovery(null);});
   const [recovery, setRecovery] = useState<RecoveryLink | null>(() => Platform.OS === 'web' ? readRecoveryLink(globalThis.location.href) : null);
   const [authVersion, setAuthVersion] = useState(0);
   const [authError, setAuthError] = useState('');
@@ -73,10 +73,14 @@ function AppContent() {
   }, []);
   useEffect(() => {
     const open = (url: string | null) => {
-      const recoveryLink = url && readRecoveryLink(url);
+      const recoveryLink = url && readRecoveryLink(url, Platform.OS === 'web'
+        ? globalThis.location.origin
+        : process.env.EXPO_PUBLIC_WEB_URL || 'https://bhidne-ho.lfactorial.com');
       if (recoveryLink) {
+        setPolicy(null);
+        setDeletionOpen(false);
         setRecovery(recoveryLink);
-        if (Platform.OS === 'web') { const clean = new URL(globalThis.location.href); clean.hash = ''; globalThis.history.replaceState(null, '', clean.href); }
+        if (Platform.OS === 'web') { const clean = new URL(globalThis.location.href); clean.hash = ''; clean.pathname = '/'; globalThis.history.replaceState(null, '', clean.href); }
         return;
       }
       const value = url && readInvitation(url); if (value) { setInvitation(value); setInRooms(true); } };
@@ -89,7 +93,7 @@ function AppContent() {
   }, []);
   function dismissInvitation() {
     acknowledgePush(invitation?.eventId);
-    setInvitation(null);
+    setInvitation(current => current === invitation ? null : current);
     if (Platform.OS === 'web') { const url = new URL(globalThis.location.href); url.searchParams.delete('room'); url.searchParams.delete('match'); globalThis.history.replaceState(null, '', url.toString()); }
   }
   const policyPath=():PolicyPage|null=>{const p=Platform.OS==='web'?globalThis.location.pathname.replace(/^\/|\/$/g,''):'';return ['privacy','support','terms','community-rules'].includes(p)?p as PolicyPage:null;};

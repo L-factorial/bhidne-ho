@@ -7,7 +7,7 @@ async function mail(purpose, raw = false) {
   for (let attempt=0; attempt<100; attempt++) {
     const messages = fs.existsSync(mailbox) ? fs.readFileSync(mailbox,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line)) : [];
     const message = messages.find(value=>value.purpose===purpose);
-    if (message) return raw ? message : `${site}/#recovery=${purpose}&token=${message.token}`;
+    if (message) return raw ? message : `${site}/${purpose === 'verify_email' ? 'verify-email/' : ''}#recovery=${purpose}&token=${message.token}`;
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   throw Error('Local recovery mail was not captured');

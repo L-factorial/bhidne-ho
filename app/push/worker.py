@@ -128,6 +128,18 @@ class PushWorker:
             if result['expires']<=now or result['session_expires']<=now or result['deletion_pending'] or result['erased'] or result['suspended_until'] and result['suspended_until']>now:return None
             category='invitations' if result['kind'].endswith('invitation') else 'actions'
             if not prefs[category] or quiet(prefs,result['offset'],now):return None
+            if result['kind'] in ('callbreak_match_offer','marriage_match_offer','public_match_started'):
+                if result['kind']=='public_match_started':
+                    live=await (await c.execute('''SELECT 1 FROM public_participants p JOIN public_matches m
+                        ON p.match_id=m.id WHERE p.player_id=%s AND m.id=%s AND m.status='playing' ''',
+                        (result['user'],result['key']))).fetchone()
+                else:
+                    live=await (await c.execute('''SELECT 1 FROM matchmaking_searches
+                        WHERE player_id=%s AND offer_id=%s AND NOT accepted AND deadline>clock_timestamp()''',
+                        (result['user'],result['key']))).fetchone()
+                if not live:return None
+                result['sound']=prefs['sound']
+                return result
             if await (await c.execute('SELECT 1 FROM deleted_rooms WHERE id=%s',(result['room'],))).fetchone():return None
             actor=f"user-{result['user']}"
             if result['kind'] in ('settlement_requested','settlement_accepted'):

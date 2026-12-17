@@ -7,12 +7,27 @@ const out=process.env.SCREENSHOT_DIR||'/private/tmp/bhidne-play-states';fs.mkdir
 const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,name:'Table '+id,game_type:kind,status:'waiting',phase:'OPEN',players:2,capacity:kind==='flush'?10:kind==='marriage'?6:4,seated_players:[{seat_id:0,display_name:'Sita'},{seat_id:1,display_name:'Aarav'}],current_user:{is_seated:false,can_join:true,can_watch:true}});
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
  for(const width of [320,390,1032,1280]){
-  const context=await browser.newContext({viewport:{width,height:956},reducedMotion:'reduce'});let tables=[],delay;const errors=[];
+  const context=await browser.newContext({viewport:{width,height:956},reducedMotion:'reduce'});let tables=[],delay,feedReads=0;const errors=[];
+  const idle={status:'idle',waiting:{marriage:0,callbreak:2}};
+  let publicState=idle;
   await context.addInitScript(site=>{if(!localStorage.getItem('bhidne.language'))localStorage.setItem('bhidne.language','en');sessionStorage.setItem('bhidne.session.v1:'+site,JSON.stringify({session:{user_id:'u0',token:'fixture'}}));},site);
   await context.route(site+'/**',async route=>{const p=new URL(route.request().url()).pathname;
    if(p==='/'||p.startsWith('/assets/')||p.startsWith('/_expo/')||p==='/favicon.ico')return route.continue();
    let data=[];
-   if(p==='/active-tables'){if(delay)await delay;data=tables;}
+   if(p==='/distributed/public-play/leaderboard'){
+    const period=new URL(route.request().url()).searchParams.get('period');
+    const me={name:'Ruby Panda 024',rating:1118,total:24,rank:2,gain:period==='weekly'?23:34,games:4,tier:'gold'};
+    data={qualifying_games:10,me,leaders:[{...me,name:'Golden Yak 001',rating:1330,tier:'platinum',rank:1,gain:55},me]};
+    if(period==='all')data={qualifying_games:10,leaders:[],me:{...me,name:null,rank:null,total:0,games:0,rating:1000,tier:'silver'}};
+   }else if(p.startsWith('/distributed/public-play')){
+    const body=route.request().method()==='POST'?route.request().postDataJSON():{};
+    if(p.endsWith('/join') && body.nickname==='Bot 1')return route.fulfill({status:422,json:{detail:'Invalid nickname'}});
+    if(p.endsWith('/join'))publicState={status:'queued',nickname:body.nickname,request_id:body.id,position:1,seconds:600,game:body.game};
+    if(body.command==='DECLARE_TUNNELAS')publicState.snapshot.marriage.private.actions.kinds=[];
+    if(p.endsWith('/accept'))publicState={...publicState,status:'confirmed',confirmed:2};
+    if(p.endsWith('/leave')||p.endsWith('/exit'))publicState=idle;
+    data=publicState;
+   }else if(p==='/active-tables'){feedReads++;if(delay)await delay;data=tables;}
    else if(p==='/auth/me'||p==='/me/profile')data={user_id:'u0',display_name:'Sita',username:'sitademo'};
    else if(p==='/friends')data={friends:[],incoming:[],outgoing:[],online_friend_ids:[]};
    else if(p==='/me/community-rules')data={accepted:true,version:'2026-10-01',muted_until:null};
@@ -21,7 +36,36 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
   });
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
   await page.clock.install();let release;delay=new Promise(r=>release=r);
-  await page.goto(site);await page.getByTestId('active-games-loading').waitFor();
+  await page.goto(site);
+  const modes=page.getByTestId('play-modes');
+  await modes.waitFor();
+  const checkModeSizes=async()=>{
+   await page.evaluate(()=>document.fonts.ready);
+   await page.clock.runFor(200);
+   const [pub,friends]=await Promise.all(['find-players','play-with-friends'].map(id=>page.getByTestId(id).boundingBox()));
+   assert.equal(pub.width,friends.width);
+   assert.equal(pub.height,friends.height,'Public Play and Friends & Family should have equal height');
+  };
+  await checkModeSizes();
+  assert.equal(await page.getByTestId('practice-bots').isDisabled(),true);
+  assert.ok(await modes.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  const fan=page.getByTestId('lobby-card-fan');
+  await page.waitForFunction(()=>{
+   const cards=document.querySelectorAll('[data-testid="lobby-card-fan"] img');
+   return cards.length===3 && [...cards].every(card=>card.complete && card.naturalWidth>0);
+  });
+  const bounds=await fan.getByTestId(/^empty-tables-artwork-/).boundingBox();
+  const practice=await page.getByTestId('practice-bots').boundingBox();
+  const nav=await page.getByTestId('lobby-navigation').boundingBox();
+  const heading=await page.getByTestId('play-mode-heading').boundingBox();
+  const firstMode=await page.getByTestId('find-players').boundingBox();
+  assert.ok(bounds.y+bounds.height<=heading.y && heading.y+heading.height<=firstMode.y);
+  assert.equal(await page.getByTestId('play-mode-heading').evaluate(el=>getComputedStyle(el).textAlign),'center');
+  assert.ok(practice.y+practice.height<=nav.y);
+  assert.ok(Math.abs(bounds.x+bounds.width/2-width/2)<2);
+  await page.screenshot({path:path.join(out,`modes-${width}.png`)});
+  await page.getByTestId('play-with-friends').click();
+  await page.getByTestId('active-games-loading').waitFor();
   assert.equal(await page.getByTestId('active-games-empty').count(),0,'pending read must not claim no tables');
   assert.equal(await page.getByTestId('active-game-filters').count(),0);
   delay=null;release();await page.getByRole('heading',{name:'Who’s up for a game?',exact:true}).waitFor();
@@ -64,11 +108,143 @@ const table=(kind,id)=>({room_id:'room',room_name:'Friends Room',match_id:id,nam
   await page.screenshot({path:path.join(out,`create-icons-${width}.png`)});
   await page.getByRole('button',{name:'Close Create game',exact:true}).click();await page.clock.fastForward(600);await page.getByTestId('create-game-table').waitFor({state:'hidden'});
   assert.ok(await page.getByTestId('active-games').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'no horizontal overflow');
+  const home=page.getByTestId('lobby-navigation').getByRole('tab',{name:'Home',exact:true});
+  await home.click();
+  tables=[table('marriage','5'),table('callbreak','6'),table('flush','7'),{...table('marriage','8'),players:6}];
+  const beforePublic=feedReads;
+  await page.getByTestId('find-players').click();
+  const publicPlay=page.getByTestId('public-play');
+  await publicPlay.getByText('2–5 players').waitFor();
+  await publicPlay.getByText('4 players').waitFor();
+  assert.equal(await publicPlay.getByRole('button',{name:'Find Marriage players'}).isDisabled(),false);
+  assert.equal(await publicPlay.getByRole('button',{name:'Find Call Break players'}).isDisabled(),false);
+  await page.clock.fastForward(31000);
+  assert.equal(feedReads,beforePublic,'Public Play must not poll the regular game feed');
+  assert.doesNotMatch(await page.locator('body').innerText(),/room|table|seat|ledger|chat|poke/i);
+  await publicPlay.getByText('Rankings').click();
+  const board=page.getByTestId('public-leaderboard');
+  await board.getByText('No Marriage rankings yet').waitFor();
+  assert.equal(await publicPlay.getByTestId('public-marriage').count(),0);
+  await board.getByRole('tab',{name:'Call Break'}).click();
+  await board.getByText('No Call Break rankings yet').waitFor();
+  assert.equal(await board.getByRole('tab',{name:'Call Break'}).getAttribute('aria-selected'),'true');
+  await board.getByText('Unranked').waitFor();
+  assert.ok(await board.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await page.screenshot({path:path.join(out,`leaderboard-${width}.png`)});
+  await board.getByRole('tab',{name:'Weekly'}).click();
+  await board.getByText('Golden Yak 001').waitFor();
+  await board.getByText('+23',{exact:true}).waitFor();
+  await board.getByTestId('my-standing').getByText('#2').waitFor();
+  assert.ok(await board.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await page.screenshot({path:path.join(out,`leaderboard-weekly-${width}.png`)});
+  await board.getByRole('tab',{name:'Monthly'}).click();
+  await board.getByText('+34',{exact:true}).waitFor();
+  await board.getByRole('button',{name:'Back to Public Play'}).click();
+  await publicPlay.getByTestId('public-marriage').waitFor();
+  await page.screenshot({path:path.join(out,`public-${width}.png`)});
+  assert.ok(await publicPlay.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await publicPlay.getByRole('button',{name:'Find Marriage players'}).click();
+  const dialog=page.getByTestId('public-nickname');
+  const nickname=dialog.getByRole('textbox');
+  const first=await nickname.inputValue();
+  assert.ok(first && !first.includes('Sita'));
+  await dialog.getByRole('button',{name:'Suggest another name'}).click();
+  assert.notEqual(await nickname.inputValue(),first);
+  await dialog.getByTestId('room-sheet-close').click();
+  assert.equal(publicState.status,'idle');
+  await publicPlay.getByRole('button',{name:'Find Marriage players'}).click();
+  await nickname.fill(' ');
+  const join=dialog.getByRole('button',{name:'Join queue',exact:true});
+  assert.ok(await join.isDisabled());
+  await nickname.fill('Bot 1');await join.click();
+  await dialog.getByText(/Try a different nickname/).waitFor();
+  await nickname.fill('Red Panda');
+  await page.clock.runFor(400);
+  await page.screenshot({path:path.join(out,'nickname-'+width+'.png')});
+  await join.click();
+  await publicPlay.getByText('Playing as Red Panda').waitFor();
+  await publicPlay.getByText('Queue position · 1').waitFor();
+  publicState={...publicState,status:'offered',seconds:90,size:2,confirmed:1,offer_id:'offer'};
+  await page.clock.fastForward(2500);
+  await publicPlay.getByRole('button',{name:'I’m ready'}).click();
+  await publicPlay.getByText('Waiting for confirmations').waitFor();
+  await publicPlay.getByRole('button',{name:'Leave queue'}).click();
+  await publicPlay.getByTestId('public-callbreak').waitFor();
+  if(process.env.PUBLIC_SNAPSHOT_DIR)for(const game of ['marriage','callbreak']){
+   publicState=JSON.parse(fs.readFileSync(path.join(process.env.PUBLIC_SNAPSHOT_DIR,game+'.json'),'utf8'));
+   await page.clock.fastForward(5500);
+   const leave=page.getByRole('button',{name:'Leave game',exact:true});
+   const header=page.getByTestId(game+'-header');
+   await header.getByText('Public Play',{exact:true}).waitFor();
+   await header.getByTestId('header-home-logo').waitFor();
+   assert.equal((await header.boundingBox()).height,74);
+   await leave.first().waitFor();
+   assert.equal(await page.getByRole('button',{name:/chat|poke|table summary|table menu|room menu/i}).count(),0);
+   await page.clock.runFor(400);
+   if(game==='marriage'){
+    const toolbar=await page.getByTestId('game-summary-toolbar').boundingBox();
+    const hand=await page.getByTestId(width<900?'marriage-mobile-hand':'marriage-desktop-hand').boundingBox();
+    assert.ok(hand.y>=toolbar.y+toolbar.height-1,'Hand must leave the summary and clock visible');
+   }
+   await page.screenshot({path:path.join(out,game+'-'+width+'.png')});
+   const menu=header.getByRole('button',{name:'Game menu',exact:true});
+   await menu.click();
+   const drawer=page.getByTestId(game+'-menu-drawer');
+   await drawer.waitFor();
+   await page.clock.runFor(350);
+   assert.doesNotMatch(await drawer.innerText(),/chat|poke|ledger|table|room|invite|share|creator|queue/i);
+   await page.screenshot({path:path.join(out,game+'-menu-'+width+'.png')});
+   await drawer.getByRole('button',{name:'Basic Game Rules'}).click();
+   const rules=page.getByTestId('game-rules-explanation');
+   await rules.waitFor();
+   assert.doesNotMatch(await rules.innerText(),/placement bets|ledger|payment/i);
+   await rules.getByRole('button',{name:'Close game rules',exact:true}).click();
+   await menu.click();
+   await drawer.getByRole('button',{name:'Game Config'}).click();
+   const config=page.getByTestId(game==='marriage'?'marriage-details':'callbreak-rules-config');
+   await config.waitFor();
+   assert.doesNotMatch(await config.innerText(),/bet values|ledger|placement bets/i);
+   await config.getByRole('button',{name:/Close details|Close game rules config/i}).click();
+   const action=page.waitForRequest(request=>request.url().endsWith('/distributed/public-play/action'),{timeout:15000});action.catch(()=>{});
+   if(game==='marriage'){
+    const detector=page.getByTestId('marriage-tunnela-detector').getByRole('button');
+    const preview=(await detector.getAttribute('aria-label')).includes('detected');
+    await detector.click();
+    if(preview)await page.getByTestId('marriage-tunnela-preview').getByRole('button',{name:/skip showing/i}).click();
+   }else await page.getByTestId('dealer-center-deck').click();
+   const request=(await action).postDataJSON();
+   assert.equal(request.command,game==='marriage'?'DECLARE_TUNNELAS':'PICK_DEALER_CARD');
+   assert.equal(request.match_id,publicState.match_id);
+   assert.equal(request.expected_revision,publicState.snapshot.game.revision);
+   await leave.first().click();
+   await page.getByText(game==='marriage'?/Leaving folds your hand/:/Leaving gives your place to a bot/).waitFor();
+   await leave.last().click();
+   await publicPlay.getByTestId('public-callbreak').waitFor();
+  }
+  tables=[];
+  await page.clock.fastForward(15100);
+  assert.equal(feedReads,beforePublic);
+  assert.equal(await publicPlay.getByTestId(/^play-table-/).count(),0);
+  await publicPlay.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByTestId('play-with-friends').click();
+  tables=[table('marriage','4')];
+  await page.clock.fastForward(15100);
+  await page.getByTestId('play-table-4').waitFor();
+  for(const name of ['Play','Rooms','Create Room or Join']){
+   await page.getByRole('heading',{name:'Friends & Family',exact:true}).waitFor();
+   await page.getByRole('tab',{name,exact:true}).click();
+   await page.getByTestId('friends-family-back').click();
+   await modes.waitFor();
+   await page.getByTestId('play-with-friends').click();
+  }
   if(width===390){
    tables=[];await page.getByRole('button',{name:'Refresh active games',exact:true}).click();await page.clock.fastForward(500);await page.getByRole('button',{name:'Browse rooms',exact:true}).waitFor().catch(async e=>{await page.screenshot({path:path.join(out,'browse-failure.png')});console.error(await page.locator('body').innerText());throw e;});
    await page.getByRole('button',{name:'Browse rooms',exact:true}).click();await page.getByRole('tab',{name:'Friends’ rooms',exact:true}).waitFor();
-   await page.evaluate(()=>localStorage.setItem('bhidne.language','ne'));await page.reload();await page.getByRole('heading',{name:'एक खेल खेल्ने हो?',exact:true}).waitFor();
+   await page.evaluate(()=>localStorage.setItem('bhidne.language','ne'));await page.reload();await modes.waitFor();await checkModeSizes();await page.getByTestId("play-with-friends").click();await page.getByRole('heading',{name:'एक खेल खेल्ने हो?',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'साथी र परिवार',exact:true}).waitFor();
    await page.screenshot({path:path.join(out,'empty-nepali.png')});
+   await page.getByTestId('friends-family-back').click();
+   await modes.waitFor();
   }
   assert.deepEqual(errors,[]);await context.close();console.log(`PASS Play feed ${width}: loading/empty/available/filter/reset/background arrival, shared icons and create navigation`);
  }

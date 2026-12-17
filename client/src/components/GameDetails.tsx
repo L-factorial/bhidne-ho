@@ -9,7 +9,7 @@ import { RuleProposalButton } from './RuleProposalButton';
 import { FormFooter } from './FormFooter';
 import { SettingsTabs, type RulesTab } from './SettingsTabs';
 import { NumericInput } from './NumericInput';
-import { callBreakRuleGroups, defaultCallBreakRules, formatCallBreakScore } from '../multiplayer/callbreakRules';
+import { visibleCallBreakRules, defaultCallBreakRules, formatCallBreakScore } from '../multiplayer/callbreakRules';
 import { useEffect, useState } from 'react';
 import {Pressable, StyleSheet, Switch, View} from 'react-native';
 import type { RoomSnapshot } from '../screens/LiveGameTable';
@@ -85,7 +85,7 @@ export function GameDetails({ snapshot, busy, onSave, sidebar = false, menu = fa
       </> : <>
         <Text style={styles.text}>{ui(editable ? 'common.rules_config_editable' : 'common.rules_config_read_only')}</Text>
         {settings && <>
-          {rulesTab === 'rules' && <>{callBreakRuleGroups.map(group => <View key={group.toggle} style={{ gap: 8 }}>
+          {rulesTab === 'rules' && <>{visibleCallBreakRules(snapshot.public_play).map(group => <View key={group.toggle} style={{ gap: 8 }}>
             <View style={styles.row}>
               <Switch accessibilityLabel={group.toggle === 'instant_win_enabled' ? ui('callbreak.instant_toggle', { count: matchRules.instant_win_bid }) : ui(`callbreak.${group.toggle}`)} disabled={!editable || busy}
                 value={matchRules[group.toggle]} onValueChange={value => setDraft({ ...settings, match_rules: { ...matchRules, [group.toggle]: value, ...(group.toggle === 'perfect_bid_enabled' ? { perfect_bid: 1 } : {}) } })} />
@@ -110,7 +110,7 @@ export function GameDetails({ snapshot, busy, onSave, sidebar = false, menu = fa
               onPress={() => setDraft({ ...settings, minimum_face_card: value, weak_hand_enabled: value !== 'ANY' })} style={[styles.button, (settings.minimum_face_card ?? (settings.weak_hand_enabled ? 'QUEEN' : 'ANY')) === value && styles.selectedTab]}><Text style={styles.label}>{ui(`callbreak.minimum_${value}`)}</Text></Pressable>)}
           </View>
           </>}
-          {rulesTab === 'bets' && <>
+          {!snapshot.public_play && rulesTab === 'bets' && <>
           <Text style={[styles.title, menu && { fontSize: 16 }]}>{ui("ledger.placement_bets_paid_to_first_place")}</Text>
           {editable ? settings.payments.slice(0, (snapshot.capacity || 4) - 1).map((amount, i) => <View key={i} style={styles.row}>
             <Text style={styles.text}>{ui("ledger.player_pays_first", { "player": ['2nd', '3rd', '4th', '5th'][i] })}</Text>
@@ -128,7 +128,7 @@ export function GameDetails({ snapshot, busy, onSave, sidebar = false, menu = fa
       </>}
   </>;
   if (onCloseConfig && !configOpen) return null;
-  const configTabs = <SettingsTabs selected={rulesTab} onSelect={setRulesTab} tabs={[{id:'rules',label:ui('common.custom_rules')},{id:'bets',label:ui('common.bet_values')}]} />;
+  const configTabs = !snapshot.public_play && <SettingsTabs selected={rulesTab} onSelect={setRulesTab} tabs={[{id:'rules',label:ui('common.custom_rules')},{id:'bets',label:ui('common.bet_values')}]} />;
   if (configOpen) return <RoomSheet testID="callbreak-rules-config" visible title={ui('common.game_rules_config')} closeLabel={ui('common.close_game_rules_config')}
     onClose={() => onCloseConfig?.()} scrollable={false} footer={ruleAction}>
     {configTabs}<FormScrollView keyboardShouldPersistTaps="handled" style={{flex:1,minHeight:0}} contentContainerStyle={{padding:20,gap:12}}>{details}</FormScrollView>

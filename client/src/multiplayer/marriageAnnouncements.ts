@@ -3,10 +3,10 @@ export type MarriageAnnouncement = {
   id: string; playerId: string; kind: 'qualification' | 'tunnela' | 'win'; dublee: boolean;
   seenMaal?: boolean; wonByFold?: boolean; groups: MarriageWinningMeld[]; winningPair: string[]; discard?: string;
 };
-/** Accepts only the public projection, never private Maal or a player's hand. */
-export function marriageAnnouncements(pub: MarriagePublic): MarriageAnnouncement[] {
-  const shown: MarriageAnnouncement[] = pub.players.filter(p => p.shown_melds.length > 0).map(p => ({
-    id: `shown:${p.player_id}:${p.shown_melds.map(g => g.card_ids.join(',')).join(';')}:${p.has_seen_maal ? 'seen' : 'shown'}`,
+/** The declarer already reviewed these cards. Maal access can change later without a new declaration. */
+export function marriageAnnouncements(pub: MarriagePublic, viewerId?: string): MarriageAnnouncement[] {
+  const shown: MarriageAnnouncement[] = pub.players.filter(p => p.player_id !== viewerId && p.shown_melds.length > 0).map(p => ({
+    id: `shown:${p.player_id}:${p.shown_melds.map(g => g.card_ids.join(',')).join(';')}`,
     playerId: p.player_id, kind: 'qualification', seenMaal: p.has_seen_maal, dublee: p.route === 'dublee', groups: p.shown_melds, winningPair: [],
   }));
   shown.push(...pub.players.filter(p => p.initial_tunnelas?.length).map(p => ({

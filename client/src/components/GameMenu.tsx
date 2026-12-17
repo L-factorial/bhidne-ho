@@ -37,6 +37,7 @@ export function GameMenu({ snapshot, close, rules, rulesConfig, history, poke, c
   </Pressable>;
   const open = (action: () => void) => { close(); action(); };
   return <>
+    {!snapshot.public_play && <>
     {section(ui("common.table"))}
     {tableSocial?.canRead && row(ui("common.table_chat"), () => open(tableSocial.openChat), false, undefined, undefined, 'chatbubble-outline')}
     {row(ui("common.players_waiting_queue"), () => setPlayersOpen(value => !value), false, playersOpen, undefined, 'people-outline')}
@@ -52,20 +53,24 @@ export function GameMenu({ snapshot, close, rules, rulesConfig, history, poke, c
       {!ended && tableControl}
     </View>}
 
+    </>}
     {section(ui("common.game"))}
     {history && row(ui("flush.bet_history"), () => open(history), false, undefined, undefined, 'receipt-outline')}
     {rules && row(ui("common.game_rules"), () => open(rules), false, undefined, undefined, 'document-text-outline')}
     {rulesConfig && row(ui("common.game_rules_config"), () => open(rulesConfig), false, undefined, undefined, 'options-outline')}
     {gameActions?.map(item => <View key={item.label}>{row(item.label, () => open(item.action))}</View>)}
     {gameContent}
+    {snapshot.public_play ? row(ui(snapshot.status === 'finished' ? 'rooms.back_to_public_play' : 'rooms.public_leave'),
+      () => open(back), false, undefined, undefined, 'exit-outline') : <>
     {section(ui("common.room"))}
     {snapshot.room_id && snapshot.match_id && <>{row(ui("rooms.share_table"), () => setSharing(true), ended, undefined, undefined, 'share-outline')}<TableShareSheet roomId={snapshot.room_id} matchId={snapshot.match_id} visible={sharing} onClose={() => setSharing(false)} /></>}
     {row(ui("common.back_to_room"), () => open(back), false, undefined, undefined, 'arrow-back-outline')}
+    </>}
     {section(ui("common.preferences"))}
     {row(ui("common.language"), () => setLanguage(language === 'en' ? 'ne' : 'en'), false, undefined, language === 'ne' ? 'नेपाली' : ui("common.english"), 'language-outline')}
-    <View style={{ marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderColor: colors.borderSubtle }}>
+    {!snapshot.public_play && <View style={{ marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderColor: colors.borderSubtle }}>
       <View style={{ paddingTop: 8 }}>{ended ? <>{row(snapshot.game_type === 'flush' ? ui("rooms.end_table") : ui("rooms.end_game"), () => {}, true)}{row(ui("rooms.leave_table"), () => {}, true)}</> : <>{leaveControl}{endControl || <View>{row(ui("rooms.end_game"), () => {}, true, undefined, undefined, "stop-circle-outline")}<Text style={{ color: colors.textMuted, fontFamily: fonts.body, fontSize: 13, paddingHorizontal: 8, paddingBottom: 12 }}>{ui("rooms.only_creator_can_end")}</Text></View>}</>}</View>
-    </View>
+    </View>}
   </>;
 }
 

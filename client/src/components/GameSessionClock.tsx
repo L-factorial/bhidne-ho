@@ -5,7 +5,7 @@ import { AppText as Text } from './AppText';
 import { useTableSocial } from './TableSocial';
 import { ui } from '../i18n/copy';
 import { useUiLanguage } from '../i18n/useUiLanguage';
-import { sessionCountdown, sessionNow } from '../multiplayer/tableSession';
+import { sessionCountdown, sessionNow, sessionTime } from '../multiplayer/tableSession';
 import { fonts, useTheme } from '../theme';
 import type { RoomSnapshot } from '../screens/LiveGameTable';
 
@@ -23,7 +23,10 @@ export function GameSessionClock({ snapshot }: { snapshot: RoomSnapshot }) {
     return () => clearInterval(timer);
   }, [!!session]);
   const userId = social?.session?.user_id ?? snapshot.players?.find(player => player.player_id === snapshot.your_player_id)?.user_id ?? '';
-  const countdown = sessionCountdown(session, userId, now);
+  const seconds = snapshot.public_play && snapshot.remaining_ms != null ? snapshot.remaining_ms / 1000 : null;
+  const countdown = seconds == null ? sessionCountdown(session, userId, now) : {
+    time:sessionTime(seconds), seatId:snapshot.your_player_id, idle:false, warning:seconds<=30, waiting:seconds<=0,
+  };
   if (!countdown) return null;
   const player = snapshot.players?.find(player => player.player_id === countdown.seatId)?.display_name
     ?? ui('rooms.seat_seat_player', { seat: countdown.seatId ?? '', player: '' }).trim();

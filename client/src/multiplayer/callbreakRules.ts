@@ -28,3 +28,8 @@ export function formatCallBreakScore(units: number, scale = 10): string {
   const whole = Math.floor(units / scale), remainder = units - whole * scale;
   return remainder ? `${whole} + ${remainder}/${scale}` : String(whole);
 }
+
+export function visibleCallBreakRules(publicPlay = false) {
+  return publicPlay ? callBreakRuleGroups.filter(group =>
+    group.toggle !== 'double_win_enabled' && group.toggle !== 'negative_payment_enabled') : callBreakRuleGroups;
+}

@@ -22,8 +22,8 @@ export function useGameStats(matchId?: string, viewer?: number | null) {
 }
 
 /** Mounted inside the play viewport: header and collapsed hand remain outside. */
-export function GameStats({ snapshot, open, onOpen, onClose, children }: {
-  snapshot: RoomSnapshot; open: boolean; onOpen: () => void; onClose: () => void; children: ReactNode;
+export function GameStats({ snapshot, onToolbarHeight, open, onOpen, onClose, children }: {
+  snapshot: RoomSnapshot; onToolbarHeight?: (height: number) => void; open: boolean; onOpen: () => void; onClose: () => void; children: ReactNode;
 }) {
   useUiLanguage();
   const { colors: c } = useTheme();
@@ -40,7 +40,7 @@ export function GameStats({ snapshot, open, onOpen, onClose, children }: {
   const callbreak = snapshot.game_type === 'callbreak' || !!snapshot.deal;
   const flushHistory = flushStatsHistory(snapshot, playerId);
   return <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
-    <View testID="game-summary-toolbar" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4, backgroundColor: c.table, flexShrink: 0 }}>
+    <View testID="game-summary-toolbar" onLayout={onToolbarHeight ? event => onToolbarHeight(event.nativeEvent.layout.height) : undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4, backgroundColor: c.table, flexShrink: 0 }}>
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
       <Pressable testID="game-stats-toggle" accessibilityRole="button" accessibilityLabel={ui('common.game_stats')} accessibilityState={{ expanded: open }}
         onPress={open ? onClose : onOpen} style={{ minHeight: 44, maxWidth: '100%', paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radii.medium, backgroundColor: c.surface }}>
@@ -49,7 +49,14 @@ export function GameStats({ snapshot, open, onOpen, onClose, children }: {
       </View>
       <GameSessionClock snapshot={snapshot} />
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-end' }}>
-      <TableSummary snapshot={snapshot} onOpen={onClose}/>
+      {!snapshot.public_play ? <TableSummary snapshot={snapshot} onOpen={onClose}/> :
+        snapshot.rating_change != null && snapshot.rating != null ?
+          <Text style={{color:c.accent,fontFamily:fonts.medium}}>
+            {ui('rooms.rating')} {snapshot.rating} ({snapshot.rating_change>0?'+':''}{snapshot.rating_change})
+          </Text> :
+        !!snapshot.public_misses && snapshot.status === 'playing' && <Text style={{color:c.accent,fontSize:12}}>
+          {ui(callbreak ? 'rooms.public_missed_callbreak' : 'rooms.public_missed_marriage', {misses:snapshot.public_misses})}
+        </Text>}
       </View>
     </View>
     <View style={{ flex: 1, minHeight: 0, position: 'relative' }}>

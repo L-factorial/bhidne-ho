@@ -96,6 +96,29 @@ room departure through the original adapters. Unit tests additionally cover lost
 replies, retained revisions, failed follow-up reads, account disposal and chat
 history/unread baselines.
 
+To check the previous iOS client adapters against the working backend, run
+from the repository root with Node 22+, the project's Python test environment,
+and disposable PostgreSQL and Redis binaries. Use the trusted Git commit recorded
+for the shipped build. The example uses the production branch baseline for the
+Public Play release.
+
+```sh
+POSTGRES_TEST_BIN="$(brew --prefix postgresql@17)/bin" \
+REDIS_TEST_SERVER="$(brew --prefix redis)/bin/redis-server" \
+PREVIOUS_CLIENT_REF=f15beb4 \
+.venv/bin/python -m pytest -qs tests/test_distributed_original_ui.py
+```
+
+The paths above assume Homebrew installations. The test exports the selected
+client source to a temporary directory and uses the current acceptance script.
+It reuses installed client dependencies when the lockfiles match, otherwise it
+runs `npm ci` in the temporary client directory. It initializes a disposable
+database through migration 44, creates an account, upgrades to the working
+schema, checks session continuity and sign-in, and runs the seven adapter checks
+against two local gateways. Without `PREVIOUS_CLIENT_REF` the test uses the
+working client and initializes the latest schema directly. For native UI, push
+and link handling, also smoke-test the signed iOS build on a device.
+
 Release acceptance completed locally: 269 client tests, TypeScript checking,
 original adapters against a native two-gateway cluster, and all five independent
 process checks (including Nginx). The backend run passed 1,607 tests; its one

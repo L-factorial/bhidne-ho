@@ -10,6 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 from app.push.schema import PUSH_SCHEMA
 from app.push.social_schema import SOCIAL_PUSH_SCHEMA
 from app.push.settlement_schema import SETTLEMENT_PUSH_SCHEMA
+from app.distributed_schema import CALLBREAK_MATCHMAKING_SCHEMA, MARRIAGE_MATCHMAKING_SCHEMA, PUBLIC_PLAY_SCHEMA, PUBLIC_TURNS_SCHEMA, PUBLIC_NICKNAMES_SCHEMA, PUBLIC_RATINGS_SCHEMA
 from app.account_deletion.schema import DELETION_SCHEMA
 from app.player_blocks.schema import BLOCK_SCHEMA
 from app.moderation.schema import MODERATION_SCHEMA
@@ -765,6 +766,12 @@ MIGRATIONS = (
             FOR EACH ROW EXECUTE FUNCTION deletion_command_guard();
     """),
     (44, SETTLEMENT_PUSH_SCHEMA),
+    (45, CALLBREAK_MATCHMAKING_SCHEMA),
+    (46, MARRIAGE_MATCHMAKING_SCHEMA),
+    (47, PUBLIC_PLAY_SCHEMA),
+    (48, PUBLIC_TURNS_SCHEMA),
+    (49, PUBLIC_NICKNAMES_SCHEMA),
+    (50, PUBLIC_RATINGS_SCHEMA),
 )
 
 

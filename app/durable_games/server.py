@@ -62,6 +62,9 @@ class DistributedServer:
                 if self.generation is not None:
                     self._attempted.add('generation')
                     await self.generation.start()
+                if hasattr(self, 'public_play'):
+                    self._attempted.add('public_play')
+                    await self.public_play.start()
                 self.state = 'running'
             except BaseException:
                 self.state = 'stopping'
@@ -91,6 +94,7 @@ class DistributedServer:
                     await getattr(self, name).stop()
             except Exception as error:
                 errors.append(error)
+        await stop('public_play')
         await stop('discovery')
         await stop('signals')
         requests = tuple(self._requests)
@@ -176,7 +180,9 @@ def build_server(pool, redis, *, internal_address, signal_secret, auth, allowed_
     chat_ingress.ephemeral_limits = social_ingress.ephemeral_limits = ephemeral.limits
     signals.ephemeral_receiver = ephemeral
     from .session_connections import SessionConnections
-    server.router = create_router(auth=auth, hosted=HostedCommandIngress(runtime.inbox, wakeup=wake_room_lane),
+    from .public_play import PublicPlay
+    server.public_play = PublicPlay(pool)
+    server.router = create_router(auth=auth, public_play=server.public_play, hosted=HostedCommandIngress(runtime.inbox, wakeup=wake_room_lane),
         chat=chat_ingress, social=social_ingress, gateway=gateway,
         allowed_origins=server.allowed_origins, reads=DistributedReads(pool, cache=read_cache), catalog=PostgresRoomCreation(pool),
         presence=presence, presence_room=store.presence_room, admission=server.admission,

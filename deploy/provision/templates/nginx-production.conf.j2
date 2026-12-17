@@ -39,6 +39,22 @@ server {
         if (!-f /srv/bhidne-prod/frontend/current/index.html) { return 503; }
         proxy_pass http://{{ private_ip }}:8080/health;
     }
+    location = /.well-known/apple-app-site-association {
+        default_type application/json;
+{% if apple_app_id_prefix | default('') %}
+        return 200 '{"applinks":{"details":[{"appIDs":["{{ apple_app_id_prefix }}.com.lfactorial.bhidne-ho"],"components":[{"/":"/verify-email/"}]}]}}';
+{% else %}
+        return 404;
+{% endif %}
+    }
+    location = /.well-known/assetlinks.json {
+        default_type application/json;
+{% if android_application_id | default('') and android_signing_sha256 | default('') %}
+        return 200 '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"{{ android_application_id }}","sha256_cert_fingerprints":["{{ android_signing_sha256 }}"]}}]';
+{% else %}
+        return 404;
+{% endif %}
+    }
     location ~ ^/(assets|_expo)/ {
         root /srv/bhidne-prod/frontend/shared;
         try_files $uri =404;

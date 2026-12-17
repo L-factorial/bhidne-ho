@@ -1,20 +1,29 @@
 import {useEffect,useRef} from 'react';
 import * as Notifications from 'expo-notifications';
-import {pushDestination} from './notificationDestination';
+import {pushData,pushDestination} from './notificationDestination';
 import type {Invitation} from '../multiplayer/invitations';
+function tappedDestination(response:Notifications.NotificationResponse|null) {
+  if(response?.actionIdentifier!==Notifications.DEFAULT_ACTION_IDENTIFIER)return null;
+  const request=response.notification.request;
+  const data=pushData(request);
+  return pushDestination(data,String(data?.notification_id||request.identifier));
+}
+
 export function usePushNavigation(open:(target:Invitation)=>void){
   const latest=useRef(open);latest.current=open;
   useEffect(()=>{
     const seen=new Set<string>();
     let active=true,liveResponse=false;
     function consume(response:Notifications.NotificationResponse|null){
-      if(!active||!response||response.actionIdentifier!==Notifications.DEFAULT_ACTION_IDENTIFIER)return;
-      const notification=response.notification;
-      const event=String(notification.request.content.data?.notification_id||notification.request.identifier);
-      const target=pushDestination(notification.request.content.data,event);
-      if(!target)return;
-      if(seen.has(event))return;
+      if(!active||!response)return;
+      const target=tappedDestination(response);
+      const event=target?.eventId;
+      if(!target||!event||seen.has(event))return;
       seen.add(event);if(seen.size>50)seen.delete(seen.values().next().value!);
+      // Dismiss only this OS alert. Keep the response until navigation
+      // completes so a signed-out recipient can finish signing in.
+      const identifier=response.notification.request.identifier;
+      if(identifier)void Notifications.dismissNotificationAsync(identifier).catch(()=>{});
       latest.current(target);
     }
     const listener=Notifications.addNotificationResponseReceivedListener(response=>{liveResponse=true;consume(response);});
@@ -23,8 +32,9 @@ export function usePushNavigation(open:(target:Invitation)=>void){
   },[]);
   return (eventId?:string)=>{
     if(!eventId)return;
-    const response=Notifications.getLastNotificationResponse();
-    const event=response&&String(response.notification.request.content.data?.notification_id||response.notification.request.identifier);
-    if(event===eventId){try{Notifications.clearLastNotificationResponse();}catch{/* A later launch can safely retry the retained destination. */}}
+    try {
+      const current=tappedDestination(Notifications.getLastNotificationResponse());
+      if(current?.eventId===eventId)Notifications.clearLastNotificationResponse();
+    } catch { /* A later launch can retry a retained destination. */ }
   };
 }

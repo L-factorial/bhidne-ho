@@ -26,6 +26,7 @@ jobs:
         working-directory: client
         env:
           EXPO_PUBLIC_API_URL: https://api-bhidne-ho.lfactorial.com
+      - run: mkdir -p client/dist/verify-email && cp client/dist/index.html client/dist/verify-email/index.html
       - uses: actions/upload-pages-artifact@v4
         with:
           path: client/dist

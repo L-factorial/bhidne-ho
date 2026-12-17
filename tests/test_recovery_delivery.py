@@ -123,7 +123,7 @@ async def test_public_routes_status_proof_replace_remove_reset_and_no_token_resp
         bad = await client.post('/auth/recovery/email',headers=headers,json={'email':'new@example.test','current_password':'wrong'})
         assert bad.status_code == 403 and bad.json()['detail']['code'] == 'recovery_password_incorrect'
         await allow_next(pool,'verify_email')
-        response = await client.post('/auth/recovery/email',headers=headers,json={'email':'new@example.test','current_password':'long-password'})
+        response = await client.post('/auth/recovery/email',headers=headers,json={'email':'new@example.test','current_password':'long-new-password'})
         assert response.status_code == 202 and response.json() == {'accepted':True}
         pending = (await client.get('/auth/recovery/email',headers=headers)).json()
         assert pending['verified_email']=='route_player@example.test' and pending['pending_email']=='new@example.test'
@@ -187,7 +187,9 @@ def test_smtp_message_tls_and_fragment_link(monkeypatch):
     cfg=replace(config(),tls='starttls',username='sender',password='secret')
     cfg.send({'email':'player@example.test','purpose':'verify_email','token':'a'*43})
     assert events[:3] == ['connect','tls','login']
-    assert 'https://game.example.test/#recovery=verify_email&token=' in events[3].get_content()
+    assert 'https://game.example.test/verify-email/#recovery=verify_email&token=' + 'a'*43 in events[3].get_content()
+    cfg.send({'email':'player@example.test','purpose':'reset_password','token':'b'*43})
+    assert 'https://game.example.test/#recovery=reset_password&token=' + 'b'*43 in events[-1].get_content()
     assert events[3]['To'] == 'player@example.test'
 
 async def test_worker_lifecycle_and_recipient_budget(recovery_database, monkeypatch):

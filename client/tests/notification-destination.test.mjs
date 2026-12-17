@@ -44,3 +44,10 @@ test('settlement requests and confirmations open the ledger without a live match
   assert.equal(pushDestination({...data,room_id:''},'event'),null);
  }
 });
+test('public game notifications open the recipient’s live public state',()=>{
+ for(const kind of ['callbreak_match_offer','marriage_match_offer','public_match_started']){
+  const target=pushDestination({type:base.type,user_id:base.user_id,kind},'event');
+  assert.deepEqual(target,{roomId:'',recipientId:base.user_id,notificationKind:'public_play',eventId:'event'});
+  assert.equal(recipientMatches(target,'someone-else'),false);
+ }
+});

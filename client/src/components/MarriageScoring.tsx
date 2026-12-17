@@ -36,6 +36,11 @@ export function MarriageScoring({ snapshot, busy, error, onSave, introduction, c
   const savedKey = JSON.stringify(saved);
   useEffect(() => setDraft(saved), [savedKey, snapshot.rule_proposal?.id, snapshot.rule_proposal?.status]);
   const editable = canConfigureGameRules(snapshot);
+  const amountLabel = (key: typeof amounts[number]) => {
+    if (snapshot.public_play && key === 'seen_payment') return ui('rooms.public_seen_loss');
+    if (snapshot.public_play && key === 'unseen_payment') return ui('rooms.public_unseen_loss');
+    return uiLabel(labels[key], 'marriage');
+  };
   const draft = editable ? draftState : saved;
   if (!draft) return <ActivityLine />;
   const valid = [...tables.flatMap(key => draft[key]), ...amounts.map(key => draft[key])].every(n => Number.isInteger(n) && n >= 0 && n <= 1000);
@@ -49,7 +54,7 @@ export function MarriageScoring({ snapshot, busy, error, onSave, introduction, c
       editable={!busy} maxLength={4} onChangeText={text => update(/^\d+$/.test(text) ? Number(text) : NaN)} style={s.input} />
       : <Text style={[s.text, s.value]}>{value}</Text>;
   }
-  return <View testID="marriage-scoring-rules" style={{ flex: 1, minHeight: 0 }}><SettingsTabs selected={tab} onSelect={setTab} tabs={[{id:'rules',label:ui('common.custom_rules')},{id:'bets',label:ui('common.bet_values')}]} /><FormScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }}>{introduction}
+  return <View testID="marriage-scoring-rules" style={{ flex: 1, minHeight: 0 }}><SettingsTabs selected={tab} onSelect={setTab} tabs={[{id:'rules',label:ui('common.custom_rules')},{id:'bets',label:ui(snapshot.public_play ? 'marriage.points' : 'common.bet_values')}]} /><FormScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }}>{introduction}
     <Text style={s.heading}>{ui("marriage.scoring_rules")}</Text>
     <Text style={s.text}>{concise ? ui(editable ? 'common.rules_config_editable' : 'common.rules_config_read_only') : editable ? ui("marriage.preset_help") : ui("marriage.locked_rules_help")}</Text>
     {tab === 'bets' && <>{editable && <View style={s.row}>{Object.entries(snapshot.marriage_scoring_presets || {}).map(([key, rules]) =>
@@ -59,8 +64,8 @@ export function MarriageScoring({ snapshot, busy, error, onSave, introduction, c
       {draft[key].map((value, i) => <View key={i}>{input(ui("common.scoring_total", {label: uiLabel(labels[key], "marriage"), number: i + 1}), value, n => setDraft({ ...draft, [key]: draft[key].map((v, j) => i === j ? n : v) }))}</View>)}
     </View>)}
     {!concise && <Text style={s.text}>{ui("marriage.alter_help")}</Text>}
-    {amounts.map(key => <View key={uiLabel(key, 'marriage')} style={s.row}><Text style={[s.text, s.label]}>{uiLabel(labels[key], 'marriage')}</Text>
-      {input(uiLabel(labels[key], 'marriage'), draft[key], n => setDraft({ ...draft, [key]: n }))}</View>)}
+    {amounts.map(key => <View key={uiLabel(key, 'marriage')} style={s.row}><Text style={[s.text, s.label]}>{amountLabel(key)}</Text>
+      {input(amountLabel(key), draft[key], n => setDraft({ ...draft, [key]: n }))}</View>)}
     </>}
     {tab === 'rules' && <>{button(ui("marriage.initial_tunnela_declaration_count", { "count": uiLabel(draft.initial_tunnela_declaration?'On':'Off') }),()=>setDraft({...draft,initial_tunnela_declaration:!draft.initial_tunnela_declaration,tunnela_scope:!draft.initial_tunnela_declaration && draft.tunnela_scope === 'hand' ? 'shown' : draft.tunnela_scope}),!!draft.initial_tunnela_declaration,!editable)}
     {!concise && <Text style={s.text}>{draft.initial_tunnela_declaration?ui("marriage.initial_declaration_help"):ui("marriage.tunnela_bonus_applies_to")}</Text>}

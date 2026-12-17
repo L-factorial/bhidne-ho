@@ -22,7 +22,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  else if(p==='/ledger/rooms'){const cursor=url.searchParams.get('after_room_id');await pause(slow?1500:cursor?700:120);body=cursor?{items:[{room_id:'r2',name:'Second room'}],next_room_id:null}:{items:[{room_id:'r1',name:ledgerVersion?'Updated room':'First room'}],next_room_id:'r1'};}
  try{await route.fulfill({json:body});if(p==='/ledger/rooms'&&url.searchParams.get('after_room_id'))secondPageComplete=true;}catch{}
  });
- await page.goto(site);await page.getByTestId('active-games-empty').waitFor();
+ await page.goto(site);await page.getByTestId("play-with-friends").click();await page.getByTestId('active-games-empty').waitFor();
  const nav=page.getByTestId('lobby-navigation');
  const metrics={};async function show(tab,locator,key){const t=Date.now();await nav.getByRole('tab',{name:tab,exact:true}).click();await locator.waitFor({state:'visible'});metrics[key]=Date.now()-t;}
  await show('Ledger',page.getByTestId('pending-ledger-room-r1'),'ledgerFirstPageMs');
@@ -35,7 +35,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const input=page.getByRole('textbox',{name:'Message Sita',exact:true});await input.fill('Keep my draft');
  await page.getByRole('button',{name:'Close private chat',exact:true}).click();
  slow=true;
- await show('Home',page.getByTestId('active-games-empty'),'homeReturnMs');
+ await show('Home',page.getByTestId('play-modes'),'homeReturnMs');
  await show('Ledger',page.getByTestId('pending-ledger-room-r1'),'ledgerReturnMs');
  await show('Chat',page.getByTestId('chat-conversations').getByRole('button',{name:'Chat with Sita',exact:true}),'chatReturnMs');
  if(!baseline){

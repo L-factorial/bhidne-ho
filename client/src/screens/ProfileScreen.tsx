@@ -1,3 +1,4 @@
+import {GameAlertSettings} from '../notifications/GameAlerts';
 import {AppText as Text} from '../components/AppText';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ThemeAction } from '../components/ThemeAction';
@@ -71,7 +72,7 @@ export function ProfileScreen({ session, onBack, onSignOut }: {
       {onSignOut && <Pressable accessibilityRole="button" onPress={() => afterDismiss(onSignOut)} style={styles.signOut}><Text style={styles.signOutText}>{ui("common.sign_out_label")}</Text></Pressable>}
       <View style={styles.deletion}><DeleteAccountLink /></View></>}
       {tab === 'information' && <><CommunityRulesEntry session={session} /><PolicyLinks includeCommunityRules={false} /><ModerationEntry session={session} /><BlockedPlayers session={session} /></>}
-      {tab === 'notifications' && <PushSettings />}
+      {tab === 'notifications' && <><GameAlertSettings /><PushSettings /></>}
     </View>
   </FormScrollView></KeyboardFrame>;
 }

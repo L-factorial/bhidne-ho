@@ -81,9 +81,32 @@ are never included in application logs or public issuance responses.
 Links carry tokens in URL fragments, which the client removes from browser history
 on opening and keeps only in component memory. GET/page loading never consumes a
 link: the user presses Verify or submits matching new passwords. Refreshing after
-the fragment is removed requires reopening the original email. HTTPS links work in
-the web client; native universal/app-link association and physical-device acceptance
-are a later release task. Client handlers also recognize the app-scheme fragment.
+the fragment is removed requires reopening the original email. New verification emails use the
+`/verify-email/` path for signup, resends and profile email changes. Existing
+root links and password reset links still work in the browser.
+
+### Activate installed-app verification
+
+1. Serve the web client at `/verify-email/` before switching mail delivery.
+   Production Nginx already falls back to the frontend index. For other static
+   hosts, copy the index to `verify-email/index.html`. Disable email provider
+   click tracking so the first tap goes directly to the production domain.
+2. Set the public identifiers in the production Ansible inventory and apply
+   `deploy/provision/apps.yml` to both hosts. Use the prefix from the signed iOS
+   application-identifier for `apple_app_id_prefix`. On Android, set
+   `android_application_id` to match the build's `BHIDNE_ANDROID_APPLICATION_ID`
+   and `android_signing_sha256` to the uppercase colon-separated SHA-256
+   fingerprint of the installed app's signing certificate (Play App Signing
+   for Play builds). Missing platform settings leave its association URL at 404.
+3. Check HTTPS GET on `prod.bhidne-ho.lfactorial.com` for
+   `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`.
+   Each configured platform must return 200 and application/json without redirects.
+4. Build new native binaries with the production EAS profile. Confirm Associated
+   Domains is enabled in the Apple provisioning profile. Test fresh emails on
+   physical devices with the app closed, running, and uninstalled. Verify that
+   the app or browser shows Verify email before submitting the token and that
+   a second submission is rejected. Mail clients using embedded browsers may
+   keep the flow on the web.
 
 Rotate keys by first distributing `[new, old]` to all gateways, then waiting for all
 old encrypted requests/outbox records to expire and be cleaned before removing the

@@ -118,7 +118,18 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
       matchId:item.kind.startsWith('settlement_')?undefined:item.payload?.match_id,otherUserId:item.payload?.scope==='direct'||item.kind.startsWith('friend_')?item.actor.user_id:undefined,
       scope:item.payload?.scope as Invitation['scope'],gameId:item.payload?.game_id,notificationKind:item.kind,eventId:item.id,recipientId:session.user_id});
   }
-  const actionArrow = <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={colors.onPrimary} strokeWidth={2} accessible={false}><Path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></Svg>;
+  function decisionButtons(label: string, answer: (accept: boolean) => Promise<void>) {
+    return <View style={styles.requestActions}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => void answer(true)}
+        style={({pressed}) => [styles.decision, styles.accept, pressed && styles.navigatePressed]}>
+        <Text style={styles.acceptLabel}>{label}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={ui("common.decline")} onPress={() => void answer(false)}
+        style={({pressed}) => [styles.decision, styles.decline, pressed && styles.navigatePressed]}>
+        <Text style={styles.link}>{ui("common.decline")}</Text>
+      </Pressable>
+    </View>;
+  }
   const clearable = items.some(item => item.kind !== 'friend_request');
   const pending = items.some(item => item.kind === 'friend_request') || !!tableInvitations.length || !!roomInvitations.length;
   const unread = items.filter(item => !item.read).length + tableInvitations.length + roomInvitations.length;
@@ -143,29 +154,22 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
             {!items.length && !tableInvitations.length && !roomInvitations.length && <View style={styles.empty}><Text style={styles.name}>{ui("common.you_re_all_caught_up")}</Text><Text style={styles.detail}>{ui("social.friend_and_room_activity_will_appear_here")}</Text></View>}
             {roomInvitations.map(invitation => <View key={invitation.id} style={[styles.notice, styles.unread]}>
               <View style={styles.avatar}><Text style={styles.avatarText}>R</Text></View>
-              <View style={styles.noticeContent}><Text style={styles.name}>{ui("social.player_invited_you_to_tablename", { "player": invitation.inviter ? playerName(invitation.inviter) : 'A player', "tableName": invitation.room_name })}</Text><Text style={styles.detail}>{ui("common.accepting_adds_this_room_to_your_memberships")}</Text></View>
-              <View style={styles.requestActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.open_room")} onPress={() => void answerRoom(invitation, true)} style={styles.navigate}>{actionArrow}</Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.decline")} onPress={() => void answerRoom(invitation, false)} style={styles.navigate}>{actionArrow}</Pressable>
+              <View style={styles.noticeContent}><Text style={styles.name}>{ui("social.player_invited_you_to_tablename", { "player": invitation.inviter ? playerName(invitation.inviter) : 'A player', "tableName": invitation.room_name })}</Text><Text style={styles.detail}>{ui("common.accepting_adds_this_room_to_your_memberships")}</Text>
+                {decisionButtons(ui("common.open_room"), accept => answerRoom(invitation, accept))}
               </View>
             </View>)}
             {tableInvitations.map(invitation => <View key={invitation.id} style={[styles.notice, styles.unread]}>
               <View style={styles.avatar}><Text style={styles.avatarText}>♠</Text></View>
-              <View style={styles.noticeContent}><Text style={styles.name}>{ui(invitation.room_notification ? "social.player_created_table" : "social.player_invited_you_to_tablename", { "player": invitation.inviter ? playerName(invitation.inviter) : ui("common.player"), "tableName": invitation.table_name, "roomName": invitation.room_name })}</Text><Text style={styles.detail}>{ui("rooms.invitation_summary", { "game": invitation.room_name, "phase": invitation.game_type, "seated": invitation.seated, "capacity": invitation.capacity, "players": invitation.seat_available ? ui("rooms.seat_available") : ui("rooms.watch_or_join_the_waitlist") })}</Text></View>
-              <View style={styles.requestActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.open_table")} onPress={() => void answerTable(invitation, true)} style={styles.navigate}>{actionArrow}</Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.decline")} onPress={() => void answerTable(invitation, false)} style={styles.navigate}>{actionArrow}</Pressable>
+              <View style={styles.noticeContent}><Text style={styles.name}>{ui(invitation.room_notification ? "social.player_created_table" : "social.player_invited_you_to_tablename", { "player": invitation.inviter ? playerName(invitation.inviter) : ui("common.player"), "tableName": invitation.table_name, "roomName": invitation.room_name })}</Text><Text style={styles.detail}>{ui("rooms.invitation_summary", { "game": invitation.room_name, "phase": invitation.game_type, "seated": invitation.seated, "capacity": invitation.capacity, "players": invitation.seat_available ? ui("rooms.seat_available") : ui("rooms.watch_or_join_the_waitlist") })}</Text>
+                {decisionButtons(ui("common.open_table"), accept => answerTable(invitation, accept))}
               </View>
             </View>)}
             {items.map(item => <View key={item.id} style={[styles.notice, !item.read && styles.unread]}>
               <View style={styles.avatar}><Text style={styles.avatarText}>{playerName(item.actor).slice(0, 1).toUpperCase()}</Text></View>
               <View style={styles.noticeContent}><Text style={styles.name}>{playerName(item.actor)} {item.kind === 'settlement_requested' ? ui('ledger.settlement_requested') : item.kind === 'settlement_accepted' ? ui('ledger.settlement_accepted') : item.kind === 'friend_request' ? ui("social.sent_you_a_connection_request") : item.kind === 'friend_accepted' ? ui("social.accepted_your_connection_request") : item.kind === 'chat' ? ui("social.sent_you_a_chat_message") : item.kind === 'poke' ? ui("social.poked_you") : ui("social.declined_your_connection_request")}</Text>
-                <Text style={styles.detail}>{[item.payload?.room_name,item.payload?.table_name,item.payload?.amount].filter(value => value !== undefined && value !== '').join(" · ")}</Text><Text style={styles.detail}>{new Date(item.created_at).toLocaleString()}</Text></View>
-              <View style={styles.requestActions}>
-              {item.kind === 'friend_request' && <View style={styles.requestActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.accept")} onPress={() => void answerRequest(item.actor, true)} style={styles.navigate}>{actionArrow}</Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={ui("common.decline")} onPress={() => void answerRequest(item.actor, false)} style={styles.navigate}>{actionArrow}</Pressable>
-              </View>}
+                <Text style={styles.detail}>{[item.payload?.room_name,item.payload?.table_name,item.payload?.amount].filter(value => value !== undefined && value !== '').join(" · ")}</Text><Text style={styles.detail}>{new Date(item.created_at).toLocaleString()}</Text>
+                {item.kind === 'friend_request' && decisionButtons(ui("common.accept"), accept => answerRequest(item.actor, accept))}
+              </View>
               {onOpenActivity&&<Pressable accessibilityRole="button"
                 accessibilityLabel={ui(item.kind.startsWith('settlement_')?'ledger.ledger_settlements':item.kind.startsWith('friend_')?'common.friends':item.payload?.scope==='direct'?'social.chat':item.payload?.match_id?'common.open_table':'common.open_room')}
                 onPress={()=>void openActivity(item)}
@@ -174,7 +178,6 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
                   <Path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
                 </Svg>
               </Pressable>}
-              </View>
             </View>)}
           </ScrollView>
           {!!error && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error, 'feedback')}</Text>}
@@ -198,5 +201,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   noticeContent: {flex:1,minWidth:0},
   navigate: { alignSelf: 'center', flexShrink: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.medium, backgroundColor: colors.primary },
   navigatePressed: { opacity: 0.75 },
-  requestActions: { alignSelf: 'center', alignItems: 'stretch', flexShrink: 0, gap: 4 },
+  requestActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  decision: { minHeight: 44, maxWidth: '100%', paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center', borderRadius: radii.medium },
+  accept: { backgroundColor: colors.primary },
+  acceptLabel: { fontFamily: fonts.medium, fontSize: 12, color: colors.onPrimary },
+  decline: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
 });

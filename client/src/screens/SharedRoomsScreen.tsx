@@ -1,3 +1,5 @@
+import {PublicPlay} from '../components/PublicPlay';
+import {PlayModePicker} from '../components/PlayModePicker';
 import {RetainedLobbyTab} from '../components/RetainedLobbyTab';
 import {diagnostic} from '../diagnostics/events';
 import {SignupValidation} from '../components/SignupValidation';
@@ -26,7 +28,7 @@ import { useUiLanguage } from '../i18n/useUiLanguage';
 import { legacyRoomActions } from '../multiplayer/legacyRoomActions';
 import type { RoomActions } from '../multiplayer/RoomActions';
 import { RoomInvitations } from '../components/RoomInvitations';
-import { visualStates, radii, gameTabFinish, gameSeparatorFinish, gameControlFinish, gameHeadingFinish, gamePanelFinish, fonts, useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { visualStates, radii, gameTabFinish, gameSeparatorFinish, gameControlFinish, gameHeadingFinish, gamePanelFinish, fonts, typography, useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import {CreationActivity,CreationCards,useCreationProgress} from '../components/CreationCards';
 import {CreateTableSheet} from '../components/CreateTableSheet';
 import { ActiveGames, type ActiveTable } from '../components/ActiveGames';
@@ -82,7 +84,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   const {width,fontScale} = useWindowDimensions();
   const wide = width >= 900;
   const [roomToolsOpen, setRoomToolsOpen] = useState(false);
-  const [lobbyTab, setLobbyTab] = useState<'rooms' | 'players' | 'createJoin' | 'games' | 'chat' | 'ledger'>("games");
+  const [lobbyTab, setLobbyTab] = useState<'home' | 'find' | 'rooms' | 'players' | 'createJoin' | 'games' | 'chat' | 'ledger'>('home');
   const [chatPlayer,setChatPlayer]=useState<string>();
   const [chatRequestId,setChatRequestId]=useState<string>();
   const [friendNotification,setFriendNotification]=useState<string>();
@@ -98,7 +100,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   const [memberRetry, setMemberRetry] = useState(0);
   const [selectedMember, setSelectedMember] = useState<InvitePlayer | null>(null);
   const [ledgerTarget,setLedgerTarget]=useState<LedgerTarget>();
-  const requestedLedgerRoom = useRef<string | undefined>(undefined);
+  const requestedPanel = useRef<{roomId:string; panel:'ledger'|'chat'} | undefined>(undefined);
   const [roomPanel, setRoomPanel] = useState<'chat' | 'members' | 'more' | 'ledger' | null>(null);
   const [form, setForm] = useState<'create' | 'join'>("create");
   const [linkedMatch, setLinkedMatch] = useState<string>();
@@ -130,11 +132,17 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   useEffect(()=>{if(!session||expired)setSignupAvatar(false);},[session?.token,expired]);
   const previousAccount=useRef(session?.user_id);
   useEffect(()=>{
-    if(previousAccount.current!==session?.user_id){setChatPlayer(undefined);setChatRequestId(undefined);setFriendNotification(undefined);setNotificationChat(undefined);setNotificationNavigationId(undefined);setLobbyTab('games');previousAccount.current=session?.user_id;}
+    if(previousAccount.current!==session?.user_id){setChatPlayer(undefined);setChatRequestId(undefined);setFriendNotification(undefined);setNotificationChat(undefined);setNotificationNavigationId(undefined);setLobbyTab('home');previousAccount.current=session?.user_id;}
   },[session?.user_id]);
   const [roomTablesLoading, setRoomTablesLoading] = useState(true);
   useEffect(() => { if (!room) setRoomTablesLoading(true); }, [room?.room_id]);
   useEffect(()=>{
+    if(invitation?.notificationKind==='public_play' && session && !expired && recipientMatches(invitation,session.user_id)){
+      shared.exitRoom();
+      setLobbyTab('find');
+      clearInvitation();
+      return;
+    }
     if(invitation?.otherUserId&&session&&!expired&&recipientMatches(invitation,session.user_id)&&(process.env.EXPO_PUBLIC_RUNTIME_MODE !== 'distributed-original'||!!shared.runtime)){
       setChatPlayer(invitation.otherUserId);setChatRequestId(invitation.eventId);setFriendNotification(invitation.notificationKind?.startsWith('friend_')?invitation.otherUserId:undefined);setLobbyTab(invitation.notificationKind?.startsWith('friend_')?'players':'chat');shared.exitRoom();if(invitation.notificationKind?.startsWith('friend_'))clearInvitation();
     }
@@ -166,7 +174,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
     renderLauncher: ({ unread, blocked, toggle }) => <RoomToolbar inline={roomPanel === null} onLedger={() => setRoomPanel("ledger")} panel={roomPanel} unread={unread} chatBlocked={blocked} onTables={() => setRoomPanel(null)} onChat={toggle} onMembers={() => setRoomPanel("members")} onMore={() => setRoomPanel("more")} />,
   });
   useEffect(() => {
-    setLedgerTarget(undefined); setInviteOpen(false); setRoomPanel(requestedLedgerRoom.current === room?.room_id && room ? 'ledger' : null); setSelectedMember(null); requestedLedgerRoom.current = undefined;
+    setLedgerTarget(undefined); setInviteOpen(false); setRoomPanel(room && requestedPanel.current?.roomId === room.room_id ? requestedPanel.current.panel : null); setSelectedMember(null); requestedPanel.current = undefined;
   }, [room?.room_id]);
   useEffect(() => { if (gameOpen) setRoomPanel(null); }, [gameOpen]);
   const personal = usePlayerPhrases(session, !!session && !expired);
@@ -334,37 +342,55 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
 
   if(signupAvatar&&session&&!expired)return <AvatarPicker session={session} onboarding onSaved={()=>{}} onDone={()=>setSignupAvatar(false)}/>;
 
-  return <HeaderHomeContext.Provider value={()=>{setLinkedMatch(undefined);dismissInvitation?.();if(session&&!expired){shared.exitRoom();setLobbyTab('rooms');}else onExit();}}><PushProvider session={expired ? null : session} viewedMatch={viewedMatch}>{session&&!expired&&current&&room&&!viewedMatch&&<NotificationActionView session={session} action={{kind:'room',roomId:room.room_id}}/>}<HeaderProfileContext.Provider value={session && !expired ? close => <ProfileScreen session={session} personal={personal} onBack={close} onSignOut={signOut} /> : null}><KeyboardFrame><ThemeBackdrop /><FormScrollView accessibilityElementsHidden={transferring} importantForAccessibility={transferring?"no-hide-descendants":"auto"} aria-hidden={transferring} pointerEvents={transferring?"none":"auto"} keyboardShouldPersistTaps="handled" style={styles.page} contentContainerStyle={[styles.container, room && { flexGrow: 1 }, {
+  const modePicker = !!session && !expired && !room && !invitation && lobbyTab === 'home';
+  const publicPlay = !!session && !expired && !room && !invitation && lobbyTab === 'find';
+  const resumeCards = session && !expired && !room && (lobbyTab === 'home' || lobbyTab === 'rooms') &&
+    shared.memberships.map(m => {
+      const active = m.active_game;
+      if (!active?.player_is_participant || !isActiveTable(active)) return null;
+      const target = rooms.find(r => r.room_id === m.room_id);
+      if (!target) return null;
+      return <Pressable key={m.room_id} accessibilityRole="button"
+        accessibilityLabel={ui('rooms.return_to_table_tablename', {tableName: target.name})}
+        onPress={() => { setLinkedMatch(active.game_id); enterRoom(target, active.game_type); }} style={styles.resumeCard}>
+        <View style={{flex: 1, gap: 4}}>
+          <Text style={styles.eyebrow}>{ui('rooms.continue_playing')}</Text>
+          <Text style={styles.resumeTitle}>{({callbreak: 'Call Break', marriage: 'Marriage', flush: 'Flush'})[active.game_type]}</Text>
+          <Text style={styles.description}>{target.name}</Text>
+        </View>
+        <Ionicons name="arrow-forward-circle" size={28} color={colors.accent} />
+      </Pressable>;
+    });
+  return <HeaderHomeContext.Provider value={()=>{setLinkedMatch(undefined);dismissInvitation?.();if(session&&!expired){shared.exitRoom();setLobbyTab('home');}else onExit();}}><PushProvider session={expired ? null : session} viewedMatch={viewedMatch}>{session&&!expired&&current&&room&&!viewedMatch&&<NotificationActionView session={session} action={{kind:'room',roomId:room.room_id}}/>}<HeaderProfileContext.Provider value={session && !expired ? close => <ProfileScreen session={session} personal={personal} onBack={close} onSignOut={signOut} /> : null}><KeyboardFrame><ThemeBackdrop /><FormScrollView accessibilityElementsHidden={transferring} importantForAccessibility={transferring?"no-hide-descendants":"auto"} aria-hidden={transferring} pointerEvents={transferring?"none":"auto"} keyboardShouldPersistTaps="handled" style={styles.page} contentContainerStyle={[styles.container, (room || modePicker) && { flexGrow: 1 }, {
     paddingTop: Math.max(insets.top, 16), paddingBottom: (room ? Math.max(insets.bottom, 28) + 64 : 24),
   }]}>
-    <View style={[styles.content, !session && {maxWidth: 460}, room && { flexGrow: 1, maxWidth: 760 }]}>
+    <View style={[styles.content, modePicker && {flexGrow: 1}, !session && {maxWidth: 460}, room && { flexGrow: 1, maxWidth: 760 }]}>
       {session && !expired && <SignupVerification key={session.token} session={session} />}
-      <AppHeader logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired ? <NotificationBell session={session} onOpenActivity={target=>{
+      <AppHeader logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired && !publicPlay ? <NotificationBell session={session} onOpenActivity={target=>{
         setCodeInvitation(target);
       }} onOpenTable={invited => {
         setLinkedMatch(invited.match_id);
         enterRoom({ room_id: invited.room_id, name: invited.room_name, members: [] }, invited.game_type);
       }} onOpenRoom={invited => enterRoom({ room_id: invited.room_id, name: invited.room_name, members: [] })} /> : null} />
-      {session && (!room || !roomTablesLoading) && !roomToolsOpen && !!(error || shared.error) && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error || shared.error, 'feedback')}</Text>}
-      {(!room || !roomTablesLoading) && !expired && (reconnecting || shared.connectionNotice || shared.recoveryKind) && <ActivityLine />}
+      {!publicPlay && session && (!room || !roomTablesLoading) && !roomToolsOpen && !!(error || shared.error) && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error || shared.error, 'feedback')}</Text>}
+      {!publicPlay && (!room || !roomTablesLoading) && !expired && (reconnecting || shared.connectionNotice || shared.recoveryKind) && <ActivityLine />}
       {invitation?.otherUserId && session && !expired && recipientMatches(invitation,session.user_id) && <View style={{padding:12,gap:8}}>
         {process.env.EXPO_PUBLIC_RUNTIME_MODE==='distributed-original'&&!shared.runtime&&!shared.startupError&&<Text style={{color:colors.text}}>{ui('feedback.notification_opening')}</Text>}
         {!!shared.startupError&&<><Text accessibilityRole="alert" style={{color:colors.danger}}>{shared.startupError}</Text><Pressable accessibilityRole="button" onPress={shared.retry}><Text style={{color:colors.accent}}>{ui('rooms.retry_invitation')}</Text></Pressable></>}
         <Pressable accessibilityRole="button" onPress={clearInvitation}><Text style={{color:colors.accent}}>{ui('rooms.dismiss_invitation')}</Text></Pressable>
       </View>}
-      {invitation && session && !recipientMatches(invitation,session.user_id) ? <View style={{padding:20,gap:12}}><Text accessibilityRole="alert" style={{color:colors.text}}>{ui('feedback.notification_account')}</Text><Pressable accessibilityRole="button" onPress={clearInvitation}><Text style={{color:colors.accent}}>{ui('rooms.dismiss_invitation')}</Text></Pressable></View> : invitation && !invitation.otherUserId && session && !expired ? <InvitationPreview key={`${invitation.roomId}:${invitation.matchId}`} invitation={invitation} session={session} ready={process.env.EXPO_PUBLIC_RUNTIME_MODE !== 'distributed-original' || !!shared.runtime}
+      {invitation && session && !recipientMatches(invitation,session.user_id) ? <View style={{padding:20,gap:12}}><Text accessibilityRole="alert" style={{color:colors.text}}>{ui('feedback.notification_account')}</Text><Pressable accessibilityRole="button" onPress={clearInvitation}><Text style={{color:colors.accent}}>{ui('rooms.dismiss_invitation')}</Text></Pressable></View> : invitation && invitation.notificationKind !== 'public_play' && !invitation.otherUserId && session && !expired ? <InvitationPreview key={`${invitation.roomId}:${invitation.matchId}`} invitation={invitation} session={session} ready={process.env.EXPO_PUBLIC_RUNTIME_MODE !== 'distributed-original' || !!shared.runtime}
         startupError={shared.startupError} retrySession={shared.retry}
         dismiss={clearInvitation} join={async (target, gameType, matchId) => {
-          if(invitation.notificationKind?.startsWith('settlement_')) {
-            setLedgerTarget(undefined);
-            if(room?.room_id!==target.room_id)requestedLedgerRoom.current=target.room_id;
-          }
+          const panel = invitation.notificationKind?.startsWith('settlement_') ? 'ledger' : invitation.scope==='room' ? 'chat' : null;
           const joined = invitation.notificationKind && !invitation.notificationKind.endsWith('invitation')
             ? shared.enterRoom(target,gameType) : await shared.joinRoom(target, gameType);
           if (joined) {
             setLinkedEntry(undefined); setLinkedMatch(matchId);setNotificationNavigationId(invitation.eventId);
             setNotificationChat(invitation.notificationKind==='chat'&&matchId?{matchId,eventId:invitation.eventId??`${Date.now()}`,scope:invitation.scope==='game'?'game':'table',gameId:invitation.gameId} : undefined);
-            setRoomPanel(invitation.notificationKind?.startsWith('settlement_')?'ledger':invitation.scope==='room'?'chat':null);clearInvitation();
+            if(panel==='ledger')setLedgerTarget(undefined);
+            if(panel && room?.room_id!==target.room_id)requestedPanel.current={roomId:target.room_id,panel};
+            setRoomPanel(panel);clearInvitation();
           }
           return joined;
         }} /> : room ? <>
@@ -463,7 +489,22 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
           {roomPanel === 'ledger' && <RoomLedger roomId={room.room_id} session={session} embedded target={ledgerTarget} />}
         </RoomSheet>}
       </> : <>
-        {session && !expired && lobbyTab !== 'players' && lobbyTab !== 'chat' && lobbyTab !== 'ledger' && <View style={styles.hero}>
+        {session && !expired && !invitation && <PublicPlay key={session.token} session={session} viewing={publicPlay}
+          onOpen={() => setLobbyTab('find')} onBack={() => setLobbyTab('home')} />}
+        {session && !expired && lobbyTab === 'home' && <>
+          {resumeCards}
+          <PlayModePicker onFind={() => setLobbyTab('find')} onFriends={() => setLobbyTab('games')} />
+        </>}
+        {session && !expired && (lobbyTab === 'games' || lobbyTab === 'rooms' || lobbyTab === 'createJoin') && <View style={styles.hero}>
+          <View style={{flexDirection: 'row', alignItems: 'center'}}>
+            <Pressable testID="friends-family-back" accessibilityRole="button" accessibilityLabel={ui('common.back')}
+              onPress={() => setLobbyTab('home')} style={{minWidth: 44, minHeight: 44, justifyContent: 'center'}}>
+              <Ionicons name="chevron-back" size={25} color={colors.text}/>
+            </Pressable>
+            <Text accessibilityRole="header" style={{flex: 1, fontFamily: fonts.editorial, fontSize: typography.pageTitle, color: colors.text}}>
+              {ui('rooms.friends_and_family')}
+            </Text>
+          </View>
           <View accessibilityRole="tablist" style={styles.lobbyTabs}>
             {([["games", ui("rooms.play")], ['rooms', ui("rooms.rooms")], ["createJoin", ui("rooms.create_or_join")]] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: lobbyTab === value }} onPress={() => setLobbyTab(value)} style={[styles.lobbyTab, {flexBasis: 100 * fontScale}]}><Text style={[styles.lobbyTabText, lobbyTab === value && styles.activeLobbyTabText]}>{label}</Text>{lobbyTab === value && <View style={styles.activeLobbyTab} />}</Pressable>)}
           </View>
@@ -552,14 +593,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             {busy && <Text accessibilityLiveRegion="polite" style={styles.description}>{ui("rooms.entering_room")}</Text>}
           </RoomSheet>}
           {session && !expired && lobbyTab === 'rooms' && <>
-            {shared.memberships.filter(m => m.active_game?.player_is_participant && isActiveTable(m.active_game)).map(m => {
-              const target = rooms.find(r => r.room_id === m.room_id), active = m.active_game!;
-              if (!target) return null;
-              return <Pressable key={m.room_id} accessibilityRole="button" accessibilityLabel={ui("rooms.return_to_table_tablename", { "tableName": target.name })} onPress={() => { setLinkedMatch(active.game_id); enterRoom(target, active.game_type); }} style={styles.resumeCard}>
-                <View style={{ flex: 1, gap: 4 }}><Text style={styles.eyebrow}>{ui("rooms.continue_playing")}</Text><Text style={styles.resumeTitle}>{({callbreak: 'Call Break', marriage: 'Marriage', flush: 'Flush'})[active.game_type]}</Text><Text style={styles.description}>{target.name}</Text></View>
-                <Ionicons name="arrow-forward-circle" size={28} color={colors.accent} />
-              </Pressable>;
-            })}
+            {resumeCards}
             <Text accessibilityRole="header" style={styles.sectionTitle}>{ui("rooms.rooms_you_created")}</Text>
             {!ownedRooms.length && <Text style={styles.description}>{ui("rooms.you_haven_t_created_a_room_yet")}</Text>}
             <CreationCards runtime={shared.runtime} kind="room"/>
@@ -581,7 +615,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
           {!publicRooms.length && <Text style={styles.description}>{ui("rooms.no_public_rooms_yet")}</Text>}
         </RoomSheet>
         {session && !expired && <RetainedLobbyTab key={session.user_id+':'+session.token+'-chat'} active={lobbyTab==='chat'}><FriendsPanel active={lobbyTab==='chat'} key={session.user_id + '-chat'} session={session} onlineOnly initialPlayerId={chatPlayer} initialRequestId={chatRequestId} onInitialOpen={()=>{if(invitation?.otherUserId===chatPlayer)clearInvitation();}} /></RetainedLobbyTab>}
-        {session && !expired && <RetainedLobbyTab key={session.user_id+':'+session.token+'-ledger'} active={lobbyTab==='ledger'}><LobbyLedger active={lobbyTab==='ledger'} session={session} onOpenRoom={target => { requestedLedgerRoom.current = target.room_id; setLinkedMatch(undefined); setLinkedEntry(undefined); setTransferring(false); enterRoom(target); }} /></RetainedLobbyTab>}
+        {session && !expired && <RetainedLobbyTab key={session.user_id+':'+session.token+'-ledger'} active={lobbyTab==='ledger'}><LobbyLedger active={lobbyTab==='ledger'} session={session} onOpenRoom={target => { requestedPanel.current = {roomId:target.room_id,panel:'ledger'}; setLinkedMatch(undefined); setLinkedEntry(undefined); setTransferring(false); enterRoom(target); }} /></RetainedLobbyTab>}
         {session && !expired && lobbyTab === 'players' && <View style={styles.playersArea}>
           <FriendsPanel session={session} initialFriendId={friendNotification} friendLimit={friendNotification?undefined:6} />
         </View>}
@@ -596,9 +630,9 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   {session && <ProfileModal visible={lobbyProfileOpen} onClose={() => setLobbyProfileOpen(false)}>
     <ProfileScreen session={session} personal={personal} onBack={() => setLobbyProfileOpen(false)} onSignOut={signOut} />
   </ProfileModal>}
-  {session && !expired && !gameOpen && <CreationActivity active={creation.cards.length>0}/>}
-  {session && !expired && !room && !invitation && <LobbyNavigation selected={lobbyTab === 'chat' ? 'chat' : lobbyTab === 'players' ? 'friends' : lobbyTab === 'ledger' ? 'ledger' : 'home'}
-    onSelect={tab => { if(tab==='chat')void lobbyRules.run(()=>setLobbyTab('chat'));else setLobbyTab(tab==='friends'?'players':tab==='ledger'?'ledger':'games'); }} />}
+  {session && !expired && !gameOpen && !publicPlay && <CreationActivity active={creation.cards.length>0}/>}
+  {session && !expired && !room && !invitation && !publicPlay && <LobbyNavigation selected={lobbyTab === 'chat' ? 'chat' : lobbyTab === 'players' ? 'friends' : lobbyTab === 'ledger' ? 'ledger' : 'home'}
+    onSelect={tab => { if(tab==='chat')void lobbyRules.run(()=>setLobbyTab('chat'));else setLobbyTab(tab==='friends'?'players':tab==='ledger'?'ledger':'home'); }} />}
 
   {!session && accountFormOpen && <FormFooter><View style={{width: '100%', maxWidth: 424, alignSelf: 'center', gap: 8}}>
             {authMode !== 'signup' && <PolicyLinks />}

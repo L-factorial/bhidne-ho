@@ -59,6 +59,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   const s = useThemedStyles(createStyles);
   const mobile = useWindowDimensions().width < 900;
   const stats = useGameStats(snapshot.match_id, snapshot.your_player_id);
+  const [toolbarHeight, setToolbarHeight] = useState(52);
   const [collapsedHandHeight, setCollapsedHandHeight] = useState(90);
   const [arrangement, setArrangement] = useState<MarriageArrangement | "personal">("sequence");
   const [manualOrder,setManualOrder] = useState<{key:string;ids:string[]}>({key:'',ids:[]});
@@ -221,7 +222,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   </View> : null;
   return <View style={s.page} testID="marriage-table">
     <ThemeBackdrop />
-    <GameTableHeader showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+    <GameTableHeader publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
       drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
       {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
         poke={() => setPoke(null)} pokePlayer={setPoke} canPoke={social.connected}
@@ -248,7 +249,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
       {button(ui('common.continue'), () => setSeenMaal(maalKey), flippedMaal !== maalKey)}
     </RoomSheet>
     <View testID="marriage-play-area" style={[s.playArea, mine && (activeGame || snapshot.status==='finished') && { paddingBottom: collapsedHandHeight + 12 }]}>
-      <GameStats snapshot={snapshot} open={stats.open} onOpen={() => { setSnap('collapsed'); stats.show(); }} onClose={stats.close}>
+      <GameStats onToolbarHeight={setToolbarHeight} snapshot={snapshot} open={stats.open} onOpen={() => { setSnap('collapsed'); stats.show(); }} onClose={stats.close}>
       {ended && !pub ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>{endedNotice}</View> : !pub ? <FittedGameTable testID="marriage-waiting-viewport">
         <PreGameTable fill snapshot={snapshot}>{startCue}</PreGameTable>
       </FittedGameTable> : <>
@@ -256,7 +257,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
           <View style={s.main}>
             <View style={s.table}>
               {snapshot.status!=='finished' && <MarriageAnnouncements key={snapshot.match_id} snapshot={snapshot} suspended={stats.open} />}
-              <FittedGameTable testID="marriage-play-viewport"><MarriageCardArea snapshot={snapshot} maalFaceUp={flippedMaal === maalKey} onToggleMaal={() => setFlippedMaal(value => value === maalKey ? '' : maalKey)} onResult={() => setDetails("points")} handAnchor={handAnchor} canAct={!busy && social.connected && activeGame} onAction={cards.act} onPoke={activeGame || ended ? undefined : setPoke} /></FittedGameTable>
+              <FittedGameTable testID="marriage-play-viewport"><MarriageCardArea snapshot={snapshot} maalFaceUp={flippedMaal === maalKey} onToggleMaal={() => setFlippedMaal(value => value === maalKey ? '' : maalKey)} onResult={() => setDetails("points")} handAnchor={handAnchor} canAct={!busy && social.connected && activeGame} onAction={cards.act} onPoke={snapshot.public_play || activeGame || ended ? undefined : setPoke} /></FittedGameTable>
               {!isTurn && turnPrompt && <View style={{position:'absolute',bottom:8,left:0,right:0,alignItems:'center'}}>{turnPrompt}</View>}
               {ended && <View testID="ended-table-overlay" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', zIndex: 70 }}>{endedNotice}</View>}
 
@@ -269,7 +270,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
       </GameStats>
     </View>
     {!ended && snapshot.your_player_id && !(pub && mine && activeGame) && (snapshot.status==='finished'?<View style={{position:'absolute',bottom:0,left:0,right:0}}><WaitingHandArea/></View>:<WaitingHandArea/>)}
-    {pub && mine && activeGame && <MarriageHandSheet preview={!!preview || !!finishPreview} onCollapsedHeight={setCollapsedHandHeight} draggingCard={draggingCard} cue={handCue} cardCount={hand.length} anchor={handAnchor} mobile={mobile} snap={stats.open ? 'collapsed' : snap} onSnap={next => { if (next !== 'collapsed') stats.close(); setSnap(next); }} statusText={declaring?ui('common.attention_turn'):isTurn&&handCue?`${ui('common.attention_turn')} — ${ui(decision==='DRAW_REQUIRED'?'common.attention_draw':decision==='DISCARD_REQUIRED'?'marriage.discard_action':handCue.detail)}`:ui('common.player_s_turn',{player:name(pub.current_player_id)})} instruction={turnInstruction} attention={declaring || isTurn && !declarationsPending} header={mobileHandHeader} footer={own?.folded || preview || finishPreview ? null : discardFooter}>
+    {pub && mine && activeGame && <MarriageHandSheet toolbarHeight={toolbarHeight} preview={!!preview || !!finishPreview} onCollapsedHeight={setCollapsedHandHeight} draggingCard={draggingCard} cue={handCue} cardCount={hand.length} anchor={handAnchor} mobile={mobile} snap={stats.open ? 'collapsed' : snap} onSnap={next => { if (next !== 'collapsed') stats.close(); setSnap(next); }} statusText={declaring?ui('common.attention_turn'):isTurn&&handCue?`${ui('common.attention_turn')} — ${ui(decision==='DRAW_REQUIRED'?'common.attention_draw':decision==='DISCARD_REQUIRED'?'marriage.discard_action':handCue.detail)}`:ui('common.player_s_turn',{player:name(pub.current_player_id)})} instruction={turnInstruction} attention={declaring || isTurn && !declarationsPending} header={mobileHandHeader} footer={own?.folded || preview || finishPreview ? null : discardFooter}>
     <View testID="marriage-hand-dock" style={[s.handDock, mobile && { backgroundColor: 'transparent', borderTopWidth: 0, padding: 4 }]}>
         {(!mobile || snap === 'expanded') && <View testID="marriage-hand-draw" style={s.drawSection}>
           {(['discard', 'stock'] as const).map(source => {
@@ -345,7 +346,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
     </View>
     <GameRules snapshot={snapshot} visible={rulesOpen} onClose={() => setRulesOpen(false)} />
     <MarriageDetails busy={busy} error={uiLabel(error, 'feedback')} onSave={onSave} snapshot={snapshot} section={details} onClose={() => setDetails(null)} />
-    {!ended && poke !== undefined && <PokeComposer recipient={poke} recipientName={snapshot.players?.find(p => p.player_id === poke)?.display_name} connected={social.connected} phrases={social.phrases} onSave={social.save}
+    {!snapshot.public_play && !ended && poke !== undefined && <PokeComposer recipient={poke} recipientName={snapshot.players?.find(p => p.player_id === poke)?.display_name} connected={social.connected} phrases={social.phrases} onSave={social.save}
       onSend={text => social.send(poke, text)} onClose={() => setPoke(undefined)} />}
   </View>;
 }

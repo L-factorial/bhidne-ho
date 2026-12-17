@@ -15,7 +15,7 @@ from app.durable_games.checkpoint_store import PostgresCheckpointStore
 # Reviewed persisted replay/delivery sources. New sources must extend this list.
 HISTORY = ('rooms','room_tables','table_recovery_state','games','game_commands','game_events',
            'game_snapshots','completed_games','hosted_match_archives','command_inbox',
-           'scheduled_actions','notification_outbox','game_finalization_jobs','friend_notifications')
+           'scheduled_actions','notification_outbox','game_finalization_jobs','friend_notifications','public_matches')
 PERSONAL_FIELDS = {'text','message','display_name','username','email','name','phrase'}
 
 
@@ -90,8 +90,15 @@ async def erase(c, job, recovery):
     # while these locks are held. Live snapshots are transformed only after play.
     await c.execute('SELECT lane_id FROM command_lanes WHERE user_low=%s OR user_high=%s OR recipient_id=%s ORDER BY lane_id FOR UPDATE', (uid,uid,uid))
     live = await (await c.execute("SELECT 1 FROM table_recovery_state WHERE phase IN ('OPEN','LOCKED','STARTED') AND state::text LIKE %s LIMIT 1", ('%'+old+'%',))).fetchone()
-    if live:
+    if live or await (await c.execute('''SELECT id FROM public_matches WHERE status='playing'
+        AND checkpoint::text LIKE %s LIMIT 1 FOR UPDATE''', ('%'+old+'%',))).fetchone():
         raise CleanupWaiting('shared_game')
+    # Remove aliases before rewriting the retained checkpoint for other players.
+    await c.execute('UPDATE public_matches SET nicknames=nicknames - %s::text WHERE nicknames ? %s',
+                    (actor, actor))
+    for table in ('matchmaking_searches','public_participants','public_actions','public_rating_results',
+                  'public_ratings','public_rank_aliases'):
+        await c.execute(sql.SQL('DELETE FROM {} WHERE player_id=%s').format(sql.Identifier(table)).as_string(),(uid,))
     queued = await (await c.execute("SELECT 1 FROM command_inbox WHERE status='pending' AND (actor_id=%s OR payload::text LIKE %s) LIMIT 1", (actor,'%'+old+'%'))).fetchone()
     if queued:
         raise CleanupWaiting('pending_actions')

@@ -76,7 +76,8 @@ class RecoveryConfig:
                 '/\n\nIf you did not request this reminder, you can ignore this email. Your password has not changed.\n')
         else:
             message['Subject'] = 'Verify your Bhidne Ho email' if verify else 'Reset your Bhidne Ho password'
-            link = self.origin + '/#recovery=' + payload['purpose'] + '&token=' + payload['token']
+            path = '/verify-email/' if verify else '/'
+            link = self.origin + path + '#recovery=' + payload['purpose'] + '&token=' + payload['token']
             message.set_content(('Confirm your recovery email' if verify else 'Choose a new password') +
                 ' by opening this link:\n\n' + link + '\n\nThis link expires in ' +
                 ('30' if verify else '15') + ' minutes and works once. If you did not request this, ignore this email.\n')
