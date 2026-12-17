@@ -46,7 +46,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         assert.equal(await tray.getByTestId('hatterika-tray-back').count(), 4);
         if (i === 1) await capture('hand-' + game);
         await click('Lock bid ' + i);
-        await page.getByTestId('hatterika-round-backs').waitFor();
+        await page.waitForFunction(() => document.querySelector('[data-testid="hatterika-round-backs"]') !== null);
         const started = Date.now();
         assert.equal(await page.getByTestId('hatterika-tray').count(), 0);
         assert.equal(await page.getByTestId('hatterika-slot-locked').count(), 5);
@@ -58,7 +58,9 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         const cancelled = bids.filter((v) => bids.indexOf(v) !== bids.lastIndexOf(v));
         await page.getByTestId('hatterika-round-clashes').waitFor();
         assert.equal(await page.getByTestId('hatterika-cancelled').count(), cancelled.length);
-        if (cancelled.length) {
+        const leading = round.value > 0 ? Math.max(...bids) : Math.min(...bids);
+        const callout = cancelled.length === bids.length || (round.value !== 0 && cancelled.includes(leading));
+        if (callout) {
           await page.getByTestId('hatterika-round-callout').waitFor();
           assert.equal(await page.getByTestId('hatterika-round-callout').innerText(), 'Hatterika!');
           assert.equal(await page.getByTestId('hatterika-cancelled').count(), cancelled.length);
@@ -81,7 +83,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         }
         await page.getByTestId('hatterika-round-result').waitFor({ state: 'detached', timeout: 3000 });
         const elapsed = Date.now() - started;
-        const expected = cancelled.length ? 7200 : 5200;
+        const expected = callout ? 7200 : 5200;
         assert.ok(Math.abs(elapsed - expected) < 800, 'Round animation took ' + elapsed + 'ms');
       }
       await page.getByText('Play again', { exact: true }).waitFor();
@@ -132,7 +134,27 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
     await peer.getByTestId('hatterika-open').click();
     await peer.getByText('Join table', { exact: true }).click();
     await page.getByText('Ravi', { exact: true }).last().waitFor();
+    // The disposable memory server has no account moderation database.
+    for (const screen of [page, peer])
+      await screen.route('**/me/community-rules', route => route.fulfill({ json: { accepted: true } }));
     await click('Start game');
+    await peer.getByTestId('collapsed-chat').waitFor();
+    await capture('social');
+    await page.getByTestId('collapsed-chat').click();
+    await page.getByLabel('Table message', { exact: true }).fill('Ready to play?');
+    await page.getByRole('button', { name: 'Send table message', exact: true }).click();
+    await peer.getByTestId('collapsed-chat').getByText('1').waitFor();
+    await peer.getByTestId('collapsed-chat').click();
+    await peer.getByTestId('table-chat-messages').getByText('Ready to play?').waitFor();
+    await capture('chat');
+    for (const screen of [page, peer])
+      await screen.getByRole('button', { name: 'Close table chat', exact: true }).click();
+    await page.getByTestId('collapsed-poke').click();
+    const tools = page.getByTestId('poke-tools');
+    await tools.getByRole('button', { name: 'Poke Ravi', exact: true }).click();
+    await capture('poke');
+    await tools.getByRole('button', { name: 'Send Love', exact: true }).click();
+    await peer.getByTestId('table-reaction-flight').waitFor();
     await page.getByTestId('hand-attention-collapsed').click();
     await page.getByTestId('hatterika-card-13').click();
     await click('Lock bid 13');

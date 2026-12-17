@@ -16,6 +16,12 @@ One table per room uses authenticated GET and POST requests at `/hatterika/{room
 
 PostgreSQL migration 51 stores current state and removes departed members. Writes serialize per room across workers. The single-process memory runtime stores state until restart. This separate room entry does not participate in the shared table list, invitations or public matchmaking.
 
+## Friends & Family chat and pokes
+
+During bidding, use the chat bubble on the left of the hand bar for table chat and the hand on the right to poke another seated human. The same controls work with the bid drawer open or closed. Reactions and punchlines are visible at the table. They are not private messages. Public matches and offline practice have no table social controls.
+
+The authenticated POST endpoint at `/hatterika/{room_id}/social` checks membership, the current match and seat ownership. It shares the table write lock without changing game revisions or bids. The distributed server enforces account posting rules and filters blocked contacts. Current participants receive events in the existing game poll, with a viewer-specific cache tag to skip unchanged history. Up to 50 recent events are kept in the room table state. Chat is shown for up to an hour and reactions for five seconds. Resetting the match clears the history.
+
 ## Bot practice
 
 Practice with Bots works offline for guests and signed-in players. The default table has three bots. Add or remove bots before starting to play with one to four opponents. Each bot shuffles its entire bidding order before the first bid. At the start of each round the slots are empty. Bots place face-down cards in random order, starting after 0.8–1.25 seconds and then 0.35–0.8 seconds apart. You can bid immediately. Bids stay hidden until everyone has played. Practice saves the current game on the device separately for each account and the guest. Opening the game again resumes that save. Practice never changes public ratings.

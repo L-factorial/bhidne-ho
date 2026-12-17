@@ -57,8 +57,8 @@ export function useSocialHandAnchor(existing?: RefObject<View | null>) {
   return { ref, onLayout: () => { if (ref.current) social?.anchor(ref.current); } };
 }
 
-export function TableSocialProvider({ requestedChatId, children, snapshot, channel, connected, userId, session, pokes, phrases = [], expanded = true, colors }: {
-  requestedChatId?:string; expanded?: boolean; colors?: ThemeColors; session: Session; children: ReactNode; snapshot: RoomSnapshot; channel?: TableSocialChannel; connected: boolean; userId: string; pokes: RoomPoke[]; phrases?: PlayerPhrase[];
+export function TableSocialProvider({ handControlsOnly, requestedChatId, children, snapshot, channel, connected, userId, session, pokes, phrases = [], expanded = true, colors }: {
+  handControlsOnly?: boolean; requestedChatId?:string; expanded?: boolean; colors?: ThemeColors; session: Session; children: ReactNode; snapshot: RoomSnapshot; channel?: TableSocialChannel; connected: boolean; userId: string; pokes: RoomPoke[]; phrases?: PlayerPhrase[];
 }) {
   const uiLanguage = useUiLanguage();
   const liveEffects=useLiveEffects();
@@ -279,10 +279,10 @@ export function TableSocialProvider({ requestedChatId, children, snapshot, chann
           </Pressable>)}
         </View>
       </RoomSheet>
-      {presentationExpanded && canRead && (!handCollapsed || !!error) && <View testID="game-social-controls" onTouchStart={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} style={{position:'absolute',right:14,bottom,zIndex:45,alignItems:'flex-end',maxWidth:240}}>
+      {presentationExpanded && canRead && ((!handControlsOnly && !handCollapsed) || !!error) && <View testID="game-social-controls" onTouchStart={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} style={{position:'absolute',right:14,bottom,zIndex:45,alignItems:'flex-end',maxWidth:240}}>
         {!!error && !open && isActivityCopy(error) && <ActivityLine />}
         {!!error && !open && !isActivityCopy(error) && <Pressable accessibilityRole="button" accessibilityLabel={ui("common.dismiss_social_error")} onPress={() => setError('')}><Text activity style={{color:c.danger,backgroundColor:c.surface,padding:6}}>{uiLabel(error, 'feedback')}</Text></Pressable>}
-        {!handCollapsed && <View style={{flexDirection:'row',backgroundColor:c.tableHeader,borderColor:c.tableTrim,borderWidth:1,borderRadius: radii.large}}>
+        {!handControlsOnly && !handCollapsed && <View style={{flexDirection:'row',backgroundColor:c.tableHeader,borderColor:c.tableTrim,borderWidth:1,borderRadius: radii.large}}>
           <Pressable accessibilityRole="button" accessibilityLabel={unread ? ui('common.chat_unread', { count: unread }) : ui('common.table_chat')} onPress={openChat} style={[iconStyle,{flexDirection:'row',paddingHorizontal:8}]}>
             <Ionicons name="chatbubble-outline" size={22} color={c.onTableHeader} />{unread > 0 && <Text testID="table-chat-unread" style={{color:c.onPrimary,backgroundColor:c.primary,borderRadius: radii.medium,fontSize:11,paddingHorizontal:5}}>{unread > 99 ? '99+' : unread}</Text>}
           </Pressable>

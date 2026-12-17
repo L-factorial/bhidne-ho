@@ -127,6 +127,15 @@ def test_room_bids(monkeypatch):
         view = client.post(url, headers=b, json={**body,'card':5}).json()
         assert sorted(view['rounds'][0]['bids'].values()) == [5, 13]
         assert 5 not in view['hand']
+        social = dict(match=match, event=dict(kind='poke', recipient_player_id=2,
+                                              reaction='punchline', text='Nice play'))
+        poke = client.post(url+'/social', headers=a, json=social)
+        assert poke.is_success and poke.json()['text'] == 'Nice play'
+        assert client.get(url, headers=b).json()['social'] == [poke.json()]
+        assert act(a, 'end').is_success
+        new_game = act(a, 'start').json()
+        assert new_game['match'] != match and new_game['social'] == []
+        assert client.post(url+'/social', headers=a, json=social).status_code == 403
 
 
 async def test_shared_storage(database):
@@ -197,3 +206,54 @@ async def test_distributed_room_access(database):
         assert joined.status_code == 200, joined.text
         assert joined.json()['players'][0]['name'] == 'Maya'
         assert 'no-store' in joined.headers['cache-control']
+
+
+async def test_private_match_social(database):
+    from test_distributed_platform import application, signup
+    from app.player_blocks.service import BlockService
+    pool = database[0]
+    async with application(pool) as (client, app, server):
+        accounts = [await signup(client, name) for name in ('maya_cards', 'ravi_cards', 'viewer_cards')]
+        for account, _ in accounts:
+            await pool.execute("INSERT INTO room_memberships(room_id,user_id) VALUES ('room',%s)",
+                               (UUID(account['user_id'][5:]),))
+        (maya, a), (ravi, b), (_, spectator) = accounts
+        url = '/hatterika/room'
+        version = ''
+        for headers, kind in [(a, 'join'), (b, 'join'), (a, 'bot'), (a, 'start')]:
+            response = await client.post(url, headers=headers, json=dict(kind=kind, version=version))
+            assert response.is_success, response.text
+            version = response.json()['version']
+        match = response.json()['match']
+
+        async def send(headers, event, game=match):
+            return await client.post(url + '/social', headers=headers, json=dict(match=game, event=event))
+
+        chat = dict(kind='chat', text='Ready to play?')
+        poke = dict(kind='poke', recipient_player_id=2, reaction='love')
+        assert (await send(spectator, chat)).status_code == 403
+        assert (await send(a, chat, 'a'*32)).status_code == 403
+        assert (await send(a, dict(chat, sender_id=ravi['user_id']))).status_code == 422
+        assert (await send(a, dict(chat, text='  '))).status_code == 422
+        for seat in (1, 3, 4):
+            assert (await send(a, dict(poke, recipient_player_id=seat))).status_code == 409
+        message = await send(a, chat)
+        assert message.is_success, message.text
+        assert message.json()['sender_id'] == maya['user_id']
+        assert (await send(a, chat)).status_code == 429
+        reaction = await send(a, poke)
+        assert reaction.is_success, reaction.text
+        assert reaction.json()['recipient_id'] == ravi['user_id']
+        assert 'social' not in (await client.get(url, headers=spectator)).json()
+        view = (await client.get(url, headers=b)).json()
+        assert view['version'] == version
+        assert view['social'] == [message.json(), reaction.json()]
+        cached = url + '?social_tag=' + view['social_tag']
+        assert 'social' not in (await client.get(cached, headers=b)).json()
+        await BlockService(pool).set(ravi['user_id'], maya['user_id'], True)
+        assert (await client.get(cached, headers=b)).json()['social'] == []
+        assert (await send(b, dict(poke, recipient_player_id=1))).status_code == 403
+        # Neither a social write nor a block interrupts a pending simultaneous bid.
+        bid = dict(kind='bid', match=match, round=1, card=13)
+        assert (await client.post(url, headers=a, json=bid)).json()['bid'] == 13
+        assert (await client.get(url, headers=b)).json()['bid'] is None

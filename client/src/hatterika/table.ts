@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TableMessage } from '../multiplayer/TableSocialChannel';
+import type { TableReaction } from '../multiplayer/tableReactions';
 import { request } from '../multiplayer/api';
 import type { Session } from '../multiplayer/session';
 
@@ -28,6 +30,8 @@ export type Table = {
   rounds: Reveal[];
   players: Player[];
 };
+export type RoomEvent = TableMessage | TableReaction;
+export type RoomTable = Table & { social?: RoomEvent[]; social_tag?: string };
 export type Change = 'start' | 'join' | 'leave' | 'bot' | 'remove_bot' | 'end';
 export const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 
@@ -35,7 +39,7 @@ export const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 // replace its result, even if it returns after the mutation completes.
 export function useGame(room: string, session: Session) {
   const path = '/hatterika/' + encodeURIComponent(room);
-  const [table, setTable] = useState<Table>();
+  const [table, setTable] = useState<RoomTable>();
   const [error, setError] = useState<'refresh' | 'changed'>();
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
@@ -44,12 +48,16 @@ export function useGame(room: string, session: Session) {
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let cached: Pick<RoomTable, 'social_tag' | 'social'> = {};
     async function poll() {
       const id = generation.current;
       try {
         if (!writing.current) {
-          const result = await request<Table>(path, { user_id, token }, undefined, controller.signal);
+          const url = cached.social_tag ? path + '?social_tag=' + cached.social_tag : path;
+          const result = await request<RoomTable>(url, { user_id, token }, undefined, controller.signal);
           if (id === generation.current) {
+            if (result.social_tag && result.social_tag === cached.social_tag) result.social = cached.social;
+            cached = { social_tag: result.social_tag, social: result.social };
             setTable(result);
             setError((prev) => (prev === 'refresh' ? undefined : prev));
           }
@@ -79,7 +87,7 @@ export function useGame(room: string, session: Session) {
       setBusy(true);
       setError(undefined);
       try {
-        const result = await request<Table>(path, { user_id, token }, body);
+        const result = await request<RoomTable>(path, { user_id, token }, body);
         if (id === generation.current) setTable(result);
         return true;
       } catch {

@@ -14,6 +14,7 @@ import { ui } from '../i18n/copy';
 import { useUiLanguage } from '../i18n/useUiLanguage';
 import type { Session, Room } from '../multiplayer/session';
 import { useRoundPlayback } from '../hatterika/roundPlayback';
+import { RoomSocial } from '../hatterika/RoomSocial';
 import { useGame } from '../hatterika/table';
 import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
 
@@ -51,9 +52,7 @@ export function HatterikaRoom({ room, session }: Props) {
       <GameModalRoot visible={open} onRequestClose={close}>
         {open && (
           <ThemeContext.Provider value={theme}>
-            <GameModalContent>
-              <Game session={session} room={room} close={close} />
-            </GameModalContent>
+            <Game session={session} room={room} close={close} />
           </ThemeContext.Provider>
         )}
       </GameModalRoot>
@@ -63,7 +62,14 @@ export function HatterikaRoom({ room, session }: Props) {
 
 function Game({ room, session, close }: Props & { close: () => void }) {
   const game = useGame(room.room_id, session);
-  return <HatterikaGame {...game} mode="room" me={session.user_id} path={room.name} close={close} />;
+  const content = <HatterikaGame {...game} mode="room" me={session.user_id} path={room.name} close={close} />;
+  const t = game.table;
+  if (!t?.match || !t.seated) return <GameModalContent>{content}</GameModalContent>;
+  return (
+    <RoomSocial key={t.match} table={t} session={session} room={room.room_id} connected={game.error !== 'refresh'}>
+      {content}
+    </RoomSocial>
+  );
 }
 
 export function HatterikaGame({

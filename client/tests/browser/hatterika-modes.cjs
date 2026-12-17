@@ -12,6 +12,9 @@ const site = process.env.TEST_WEB_URL;
     const id = (x) => page.getByTestId(x);
     const click = (x) => page.getByText(x, { exact: true }).last().click();
     const bid = async (card, mode) => {
+      await id('hand-attention-collapsed').waitFor();
+      assert.equal(await id('collapsed-chat').count(), 0);
+      assert.equal(await id('collapsed-poke').count(), 0);
       const board = id('hatterika-board');
       const hint = mode === 'practice' ? 'Highest bid wins points' : 'Lowest bid loses points';
       await board.getByText(hint, { exact: true }).waitFor();

@@ -4,6 +4,7 @@ import { AppText as Text } from '../components/AppText';
 import { TableSurface } from '../components/TableSurface';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { CardBack } from '../components/CardBack';
+import { PlayerSocialEffect, useSocialHandAnchor, useTableSocial } from '../components/TableSocial';
 import { HandAreaBar } from '../components/HandAreaBar';
 import { RoomSheet } from '../components/RoomSheet';
 import { RoundResultsTable } from '../components/RoundResultsTable';
@@ -263,6 +264,7 @@ export function Board({
   playback?: Playback;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const social = useTableSocial();
   const { motion, stage } = playback ?? {};
   const decided = !stage || stage === 'decision' || stage === 'result';
   const landed = !stage || stage === 'result';
@@ -368,6 +370,7 @@ export function Board({
                 )
               : 1;
           // Place the slot on the edge of each seat facing the scoring card.
+          const seat = t.players.indexOf(p) + 1;
           const side = x === 16 || x === 84;
           const hasSlot = t.card !== null || !!reveal;
           const horizontal = side && hasSlot;
@@ -393,8 +396,11 @@ export function Board({
               }}
             >
               <View
+                ref={(node) => social?.registerSeat(seat, node)}
+                collapsable={false}
                 style={{ alignItems: 'center', gap: 3, maxWidth: '100%', ...(horizontal ? { flex: 1 } : {}) }}
               >
+                {social && <PlayerSocialEffect playerId={seat} />}
                 <Animated.View
                   style={{
                     borderRadius: 30,
@@ -581,8 +587,10 @@ export function Hand({
   const locked = t.bid !== null;
   const ownBid = t.bid ?? selected;
   const net = (t.card ?? 0) + t.carry;
+  const anchor = useSocialHandAnchor();
   return (
     <View
+      {...anchor}
       style={{
         position: 'absolute',
         bottom: 0,
