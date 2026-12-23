@@ -29,8 +29,22 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
     };
     await openRoomHatterika(page);
     await click('Join table');
+    const clock = page.getByTestId('hatterika-clock');
+    await clock.waitFor();
+    assert.match(await clock.innerText(), /30:00|29:5[0-9]/);
     for (let i = 0; i < 4; i++) await click('Add bot');
     await click('Start game');
+    await clock.filter({ hasText: /1:00|0:5[0-9]/ }).waitFor();
+    if (process.env.HATTERIKA_TIMEOUT_TEST) {
+      await clock.filter({ hasText: /0:2[0-9]/ }).waitFor({ timeout: 40000 });
+      await clock.filter({ hasText: /1:00|0:5[0-9]/ }).waitFor({ timeout: 40000 });
+      const state = await (await page.request.get(site + '/hatterika/' + room.room_id, { headers })).json();
+      assert.equal(state.rounds.length, 1);
+      assert.equal(state.hand.length, 14);
+      assert.equal(state.bid, null);
+      console.log('Idle clock, bid countdown and automatic bid passed');
+      return;
+    }
     for (let game = 1; game <= 2; game++) {
       for (let i = 1; i <= 15; i++) {
         await page.getByTestId('hand-attention-collapsed').getByTestId('attention-glow').waitFor();

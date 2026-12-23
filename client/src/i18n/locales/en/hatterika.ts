@@ -1,6 +1,7 @@
 export default {
   title: 'Hatterika!',
   intro: 'Hatterika! is the same game known in English as “What the Heck!” Play with 2–5 players over 15 rounds.',
+  bidTime: 'Time left to bid · {{time}}',
   bidding: 'Secret bids',
   biddingHelp: 'Everyone starts with cards 1–15. Shuffle the 15 scoring cards (+1 to +10 and −1 to −5). Reveal one each round. Each player secretly picks one unused bid. Reveal all bids together.',
   clashes: 'Matching bids cancel',

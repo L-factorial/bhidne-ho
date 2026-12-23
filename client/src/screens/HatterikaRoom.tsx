@@ -1,5 +1,6 @@
 import { useHandDrawer } from '../multiplayer/handDrawer';
-import { useLayoutEffect, useState } from 'react';
+import { sessionTime } from '../multiplayer/tableSession';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, View } from 'react-native';
 import { FittedGameTable } from '../components/FittedGameTable';
@@ -43,6 +44,27 @@ function Game({ room, session, close }: Props & { close: () => void }) {
     <RoomSocial key={t.match} table={t} session={session} room={room.room_id} connected={game.error !== 'refresh'}>
       {content}
     </RoomSocial>
+  );
+}
+
+function RoomClock({ remaining, idle }: { remaining: number; idle: boolean }) {
+  const { colors } = useTheme();
+  const [seconds, setSeconds] = useState(() => Math.ceil(remaining / 1000));
+  useEffect(() => {
+    const deadline = Date.now() + remaining;
+    const refresh = () => setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    refresh();
+    const timer = setInterval(refresh, 250);
+    return () => clearInterval(timer);
+  }, [remaining]);
+  const time = sessionTime(seconds);
+  const color = seconds <= 30 ? colors.danger : colors.accent;
+  return (
+    <View testID="hatterika-clock" accessible accessibilityLabel={ui(idle ? 'rooms.session_idle' : 'hatterika.bidTime', { time })}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+      <Ionicons name={idle ? 'hourglass-outline' : 'stopwatch-outline'} size={16} color={color} />
+      <Text style={{ color, fontFamily: fonts.medium, fontVariant: ['tabular-nums'] }}>{time}</Text>
+    </View>
   );
 }
 
@@ -182,6 +204,9 @@ export function HatterikaGame({
             >
               {!playing && status && (
                 <Text style={{ color: c.accent, fontFamily: fonts.medium }}>{status}</Text>
+              )}
+              {mode === 'room' && t.remaining_ms != null && (
+                <RoomClock key={key} remaining={t.remaining_ms} idle={!active} />
               )}
               {(['game', 'table'] as const)
                 .filter((kind) => mode !== 'public' || kind === 'game')

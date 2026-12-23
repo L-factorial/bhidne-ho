@@ -1,5 +1,9 @@
 """One independent, fixed-rule table per room. No settlement or ledger writes."""
+import asyncio
+import logging
 from asyncio import Lock
+from contextlib import asynccontextmanager, suppress
+from time import time
 from hashlib import sha256
 from typing import Annotated, Literal
 
@@ -37,6 +41,48 @@ class Tables:
         self.lock = Lock()
         self.host = None
 
+    @asynccontextmanager
+    async def timers(self):
+        async def run():
+            while True:
+                try:
+                    await self.tick()
+                except Exception:
+                    logging.getLogger(__name__).exception('Hatterika timer sweep failed')
+                await asyncio.sleep(1)
+
+        task = asyncio.create_task(run(), name='hatterika-timers')
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    async def tick(self):
+        if not self.pool:
+            async with self.lock:
+                now = time()
+                for table in self.memory.values():
+                    table.tick(now)
+            return
+        # Multiple workers can sweep simultaneously. Commands lock the same
+        # row, so a timeout cannot overwrite a bid or resolve a round twice.
+        async with self.pool.connection() as conn, conn.transaction():
+            rows = await (await conn.execute("""
+                SELECT room_id, state, extract(epoch FROM statement_timestamp())::float8
+                FROM hatterika_tables
+                WHERE NOT (state ? 'deadline')
+                   OR (state->>'deadline')::float8 <= extract(epoch FROM statement_timestamp())
+                ORDER BY (state->>'deadline')::float8 NULLS FIRST
+                LIMIT 64 FOR UPDATE SKIP LOCKED
+            """)).fetchall()
+            for room, state, now in rows:
+                table = RoomTable.model_validate(state)
+                table.tick(now)
+                await conn.execute('UPDATE hatterika_tables SET state=%s WHERE room_id=%s',
+                                   (Jsonb(table.model_dump()), room))
+
     async def occupied(self, user, *, excluding=None, table_id=None, conn=None):
         if conn is not None:
             conflict, = await (await conn.execute('SELECT game_seat_conflict(%s,%s,%s)',
@@ -57,8 +103,10 @@ class Tables:
             return True
         return await self.occupied(user, excluding=room, conn=conn)
 
-    async def _view(self, room, user, table, hidden=(), conn=None):
+    async def _view(self, room, user, table, hidden=(), conn=None, *, now=None):
         view = table.project(user, hidden)
+        if view['seated'] and table.deadline is not None:
+            view['remaining_ms'] = max(0, int((table.deadline - (time() if now is None else now)) * 1000))
         seat = table.seat(user)
         if (not seat or seat.released) and await self._elsewhere(user, room, conn):
             view['seated_elsewhere'] = True
@@ -95,6 +143,7 @@ class Tables:
                 for p in list(table.seats):
                     if not p.bot and p.user not in members:
                         table.remove(p.user)
+                table.tick(time())
                 await self._check_seats(room, user, table, action)
                 await table.apply(room, user, action)
                 if table.seats:
@@ -116,7 +165,9 @@ class Tables:
                 await conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
                                    ('hatterika:'+room,))
             row = await (await conn.execute(
-                'SELECT state FROM hatterika_tables WHERE room_id=%s', (room,))).fetchone()
+                'SELECT state, extract(epoch FROM clock_timestamp())::float8 FROM hatterika_tables '
+                'WHERE room_id=%s' + (' FOR UPDATE' if action else ''), (room,))).fetchone()
+            now = row[1] if row else None
             table = RoomTable.model_validate(row[0]) if row else RoomTable(version='')
             humans = [internal_id(p.user) for p in table.seats if not p.bot]
             hidden = set()
@@ -133,7 +184,12 @@ class Tables:
                         table.remove(p.user)
             if action:
                 await self._check_seats(room, user, table, action, conn)
-                await table.apply(room, user, action, conn)
+                # Sample after any wait on room or player locks, including first join.
+                now, = await (await conn.execute(
+                    'SELECT extract(epoch FROM clock_timestamp())::float8')).fetchone()
+                if table.deadline is None:
+                    table.schedule(now)
+                await table.apply(room, user, action, conn, now=now)
                 if table.seats:
                     await conn.execute('''INSERT INTO hatterika_tables(room_id,state) VALUES(%s,%s)
                         ON CONFLICT(room_id) DO UPDATE SET state=EXCLUDED.state''',
@@ -141,7 +197,7 @@ class Tables:
                 else:
                     await conn.execute('DELETE FROM hatterika_tables WHERE room_id=%s', (room,))
                     table.version = ''
-            return await self._view(room, user, table, hidden, conn)
+            return await self._view(room, user, table, hidden, conn, now=now)
 
 
 async def project(request, response, room, user, change=None):

@@ -6,7 +6,7 @@ import type {PublicGame} from './publicGames';
 import type {Session} from './session';
 
 export type PublicHatterikaTable = import('../hatterika/table').Table & {
-  me: string; rating?: number; rating_change?: number; remaining_ms?: number; public_misses: number;
+  me: string; rating?: number; rating_change?: number; public_misses: number;
 };
 type PublicState = {
   hatterika?: PublicHatterikaTable;

@@ -58,7 +58,10 @@ def create_integration_app(server):
                 await platform.deletion.start()
                 await platform.moderation.start()
                 await platform.push_worker.start()
-            yield
+                async with app.state.hatterika.timers():
+                    yield
+            else:
+                yield
         finally:
             # Includes failures before startup completes. Stop is idempotent and
             # retains owned resources if component shutdown cannot be confirmed.

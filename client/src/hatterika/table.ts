@@ -23,6 +23,7 @@ export type Table = {
   host: boolean;
   seated: boolean;
   seated_elsewhere?: boolean;
+  remaining_ms?: number;
   finished: boolean;
   card: number | null;
   carry: number;

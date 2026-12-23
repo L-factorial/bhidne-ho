@@ -351,3 +351,74 @@ async def test_ready_public_match_rechecks_room_seat(database):
     assert (await public.state(UUID(int=1)))['status'] == 'idle'
     assert (await public.state(UUID(int=2)))['status'] == 'queued'
     assert not (await pool.execute('SELECT * FROM public_participants')).rows
+
+
+async def test_room_clocks_do_not_extend_for_reads_chat_or_partial_bids():
+    from app.hatterika.social import RoomTable, Social
+
+    table = RoomTable()
+    async def act(user, kind, now):
+        await table.apply('room', user, Change(kind=kind, version=table.version), now=now)
+
+    await act('a', 'join', 100)
+    assert table.deadline == 1900
+    await act('b', 'join', 101)
+    assert table.deadline == 1901
+    await act('a', 'bot', 102)
+    await act('a', 'start', 103)
+    assert table.deadline == 163
+    bot = table.seats[-1].user
+    locked = table.bids[bot]
+    await table.apply('room', 'a', Bid(kind='bid', match=table.match, round=1, card=8), now=158)
+    await table.apply('room', 'a', Social(match=table.match, event={'kind':'chat','text':'Hello'}), now=159)
+    table.project('b')
+    table.tick(162.99)
+    assert table.deadline == 163 and not table.reveals
+    with pytest.raises(ValueError, match='Table changed'):
+        await table.apply('room', 'b', Bid(kind='bid', match=table.match, round=1, card=9), now=163)
+    table.tick(163)
+    assert table.deadline == 223
+    bids = table.reveals[0]['bids']
+    assert bids['a'] == 8 and bids[bot] == locked and bids['b'] not in table.seat('b').hand
+    table.tick(163)
+    assert len(table.reveals) == 1
+    for i in range(14):
+        table.tick(table.deadline)
+    assert table.games == 1 and not table.deck and table.deadline == 163 + 14*60 + 1800
+    totals = [p.total for p in table.seats]
+    table.tick(table.deadline)
+    assert not table.match and table.deadline is None and all(p.released for p in table.seats)
+    assert [p.total for p in table.seats] == totals
+    await act('a', 'start', 3000)
+    assert table.deadline == 3060 and not any(p.released for p in table.seats)
+    await act('a', 'end', 3001)
+    assert table.deadline is None
+
+
+async def test_hatterika_worker_recovers_legacy_seats_and_expires_without_reads(database):
+    pool, _, _, users = database
+    tables = Tables(pool)
+    async def act(user, kind, version):
+        return await tables.access(None, 'room', user, Change(kind=kind, version=version))
+    async def expire():
+        await pool.execute("""UPDATE hatterika_tables SET state=jsonb_set(state,'{deadline}','1')""")
+        await Tables(pool).tick()
+
+    lobby = await act(users[0], 'join', '')
+    assert 1799000 <= lobby['remaining_ms'] <= 1800000
+    await pool.execute("UPDATE hatterika_tables SET state=state-'deadline'")
+    await tables.tick()
+    assert (await tables.access(None, 'room', users[0], None))['remaining_ms'] > 1790000
+    await expire()
+    assert not await tables.occupied(users[0])
+    idle = await tables.access(None, 'room', users[0], None)
+    assert 'remaining_ms' not in idle
+    joined = await act(users[1], 'join', idle['version'])
+    started = await act(users[0], 'start', joined['version'])
+    assert started['remaining_ms'] == 60000
+    await tables.access(None, 'room', users[0], Bid(kind='bid', match=started['match'], round=1, card=7))
+    await expire()
+    await tables.tick()
+    view = await tables.access(None, 'room', users[0], None)
+    assert len(view['rounds']) == 1 and view['rounds'][0]['bids'][users[0]] == 7
+    assert await tables.occupied(users[0])

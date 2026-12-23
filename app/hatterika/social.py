@@ -1,4 +1,5 @@
 """Match-scoped social events for the private room table only."""
+from secrets import choice
 from time import time
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -9,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.chat import ChatInput
 from app.models.table_social import TablePokePayload
 from .game import Table
+
+IDLE_SECONDS = 30 * 60
+BID_SECONDS = 60
 
 
 class Chat(ChatInput):
@@ -28,11 +32,45 @@ class Social(BaseModel):
 class RoomTable(Table):
     events: list[dict] = Field(default_factory=list)
 
+    deadline: float | None = None
+
+    def schedule(self, now):
+        if self.deck:
+            self.deadline = now + BID_SECONDS
+        elif any(not p.bot and not p.released for p in self.seats):
+            self.deadline = now + IDLE_SECONDS
+        else:
+            self.deadline = None
+
+    def tick(self, now):
+        if self.deadline is None:
+            # Existing snapshots and membership-trigger resets have no clock.
+            self.schedule(now)
+            return
+        if now < self.deadline:
+            return
+        if self.deck:
+            for seat in self.seats:
+                if seat.user not in self.bids:
+                    self.bids[seat.user] = choice(seat.hand)
+            self._reveal()
+            self.version = uuid4().hex
+        else:
+            # Same as End: keep completed totals for a possible rematch.
+            self._reset()
+            for seat in self.seats:
+                seat.released = True
+        self.schedule(now)
+
     def _reset(self):
         super()._reset()
         self.events.clear()
+        self.deadline = None
 
-    async def apply(self, room, user, action, conn=None):
+    async def apply(self, room, user, action, conn=None, *, now=None):
+        now = time() if now is None else now
+        if action and self.deadline is not None and now >= self.deadline:
+            raise ValueError('Table changed. Please try again.')
         if not isinstance(action, Social):
             if action:
                 self.act(user, action)
@@ -41,6 +79,9 @@ class RoomTable(Table):
                 if action.kind in ('end', 'start'):
                     for seat in self.seats:
                         seat.released = action.kind == 'end'
+                # A partial bid must never extend the other players' time.
+                if action.kind != 'bid' or not self.deadline or user not in self.bids:
+                    self.schedule(now)
             return
         humans = {i: p.user for i, p in enumerate(self.seats, 1) if not p.bot}
         if user not in humans.values() or self.match != action.match:
@@ -50,7 +91,7 @@ class RoomTable(Table):
         target = humans.get(item.recipient_player_id) if poke else None
         if poke and (not target or target == user or not item.reaction):
             raise HTTPException(409, 'Choose a reaction and another seated player.')
-        now = int(time() * 1000)
+        now = int(now * 1000)
         kind = 'TABLE_REACTION' if poke else 'TABLE_CHAT_MESSAGE'
         if any(e['sender_id'] == user and e['type'] == kind and
                now - e['sent_at'] < (1500 if poke else 1000) for e in self.events):

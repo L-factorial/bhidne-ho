@@ -131,7 +131,8 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
         app.state.room_chat = RoomChatService(rooms, app.state.player_profiles, app.state.participation)
         try:
             await app.state.recovery.start()
-            yield
+            async with app.state.hatterika.timers():
+                yield
         finally:
             await app.state.recovery.stop()
             await app.state.test_games.close()
