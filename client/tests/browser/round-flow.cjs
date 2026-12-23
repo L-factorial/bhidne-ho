@@ -147,7 +147,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByTestId('card-table').getByText('Need 3',{exact:true}).count(),0);
   await page.getByTestId('winning-card').waitFor();assert.ok((await page.getByTestId('winning-card').innerText()).includes('A'));
   await page.getByTestId('winning-card').waitFor({state:'detached'});await page.getByTestId('table-turn-pulse').waitFor();await page.getByText('Won 1',{exact:true}).waitFor();waitingForBid=false;await page.waitForTimeout(1200);assert.equal(await page.getByTestId('winning-card').count(),0);
-  const lastToggle = page.getByRole('button',{name:'Last trick',exact:true});
+  const lastToggle = page.getByRole('button',{name:'Last hand',exact:true});
   assert.equal(await lastToggle.getAttribute('aria-expanded'),'false');
   assert.equal(await page.getByTestId('last-trick-cards').count(),0);
   const closedRow = await lastToggle.boundingBox();

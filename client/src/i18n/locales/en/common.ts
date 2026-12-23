@@ -588,7 +588,7 @@ export default {
   "stats_winner": "Winner: {{player}}",
   "stats_target": "With {{player}}",
   "stats_seat_previous": "{{bids}} bids • {{bonus}} bonus",
-  "stats_seat_current": "{{bid}} bid / {{won}} won",
+  "stats_seat_current": "Tricks won {{won}} / Bid {{bid}}",
   "game_rules": "Basic Game Rules",
   "game_rules_config": "Game Config",
   "close_game_rules": "Close game rules",

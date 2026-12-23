@@ -78,12 +78,12 @@ def test_only_selected_initial_cards_are_exposed_and_earn_initial_bonus():
     assert event.kind == 'TUNNELAS_DECLARED' and event.card_groups == (groups[0].card_ids,)
     p = replace(engine.get_state().players[0], has_seen_maal=True)
     tiplu = next(c for c in create_deck() if c.card_id == 'D2:QS')
-    items = score_items(p, maal_view(tiplu, MarriageRules()), ScoringRules())
+    items = score_items(p, maal_view(tiplu, MarriageRules()), ScoringRules(tunnela_bonus=5))
     bonus = next(i for i in items if i.label == 'Tunnela bonus')
     assert bonus.count == 1 and bonus.points == 5 and bonus.card_ids == groups[0].card_ids
     later = replace(p, initial_tunnelas=(), shown_melds=groups,
                     committed_card_ids=frozenset(i for m in groups for i in m.card_ids))
-    assert not any(i.label == 'Tunnela bonus' for i in score_items(later, maal_view(tiplu, MarriageRules()), ScoringRules()))
+    assert not any(i.label == 'Tunnela bonus' for i in score_items(later, maal_view(tiplu, MarriageRules()), ScoringRules(tunnela_bonus=5)))
 
 
 def test_disabling_rule_skips_gate_and_departure_does_not_block_other_players():

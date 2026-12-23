@@ -1,3 +1,4 @@
+import { TableExitContext, TableExitIcons } from '../components/TableExitActions';
 import { PracticeConfigContext } from '../components/GameMenu';
 import { RoomSheet } from '../components/RoomSheet';
 import { config, fields, options, type Config } from './config';
@@ -10,7 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MarriageMeldCards } from '../components/MarriageMeldCards';
 import { physicalLabel } from '../multiplayer/marriage';
 import { HatterikaGame } from '../screens/HatterikaRoom';
-import { botSchedule, lobby, lockBot, practiceMove, type PracticeTable } from './hatterika';
+import { botSchedule, lobby, lockBot, practiceMove, practiceView, restorePractice, type PracticeTable } from './hatterika';
 import { PracticeBanner } from './PracticeBanner';
 import type { PracticeAlerts } from './alerts';
 import type { Invitation } from '../multiplayer/invitations';
@@ -102,8 +103,10 @@ export function Practice({
   const player = (i: number) => (i && match ? botName(match.bots[i - 1], me) : me);
   const round = match?.round,
     finished = !!round?.winners;
-  const atTable = !!match && !finished;
-  const playing = atTable && !paused;
+  const [flushResultClosed, setFlushResultClosed] = useState(false);
+  const showingFlushResult = round?.game === 'flush' && finished && !flushResultClosed;
+  const atTable = !!match && (!finished || showingFlushResult);
+  const playing = atTable && !finished && !paused;
   const c = atTable || hatterika ? theme.colors : lobbyColors;
   useEffect(() => {
     let alive = true;
@@ -119,7 +122,7 @@ export function Practice({
             saved.bots?.length === (saved.table.match ? saved.table.players.length - 1 : 0) &&
             Array.isArray(saved.deck)
           )
-            setPractice(saved);
+            setPractice(restorePractice(saved));
         }
       })
       .catch(() => {
@@ -160,6 +163,7 @@ export function Practice({
     }
     latest.current = next;
     setMatch(next);
+    setFlushResultClosed(false);
     setError(false);
     pause(false);
     confirm(false);
@@ -241,6 +245,7 @@ export function Practice({
     if (paused) pause(false);
     else if (editing) edit(false);
     else if (replace) confirm(false);
+    else if (showingFlushResult) setFlushResultClosed(true);
     else if (hatterika || playing) pause(true);
     else if (game) picker();
     else onExit();
@@ -288,7 +293,7 @@ export function Practice({
       {ui('rooms.practice_storage')}
     </Text>
   );
-  const inProgress = hatterika ? !!practice.table.match && !practice.table.finished : atTable;
+  const inProgress = hatterika ? !!practice.table.match && !practice.table.finished : atTable && !finished;
   const exitDialog = paused && (
     <RoomSheet
       visible
@@ -389,7 +394,7 @@ export function Practice({
       error: error ? ui('rooms.practice_invalid') : '',
       onBack: back,
       onAction: (command: string, payload?: object) => {
-        if (!paused && latest.current === m && !m.round.turn) commit(step(m, { command, payload }));
+        if (playing && latest.current === m && !m.round.turn) commit(step(m, { command, payload }));
       },
       onStart: noop,
       onSave: noop,
@@ -402,7 +407,7 @@ export function Practice({
       case 'callbreak':
         return <LiveGameTable {...props} onNextDeal={noop} />;
       case 'flush':
-        return <FlushTable {...props} onLock={noop} />;
+        return <FlushTable {...props} onLock={noop} onResultClose={() => setFlushResultClosed(true)} />;
     }
   }
   if (hatterika)
@@ -414,7 +419,7 @@ export function Practice({
               {alert}
               <HatterikaGame
                 mode="practice"
-                table={practice.table}
+                table={practiceView(practice, me, avatar)}
                 me="0"
                 busy={paused}
                 path={ui('rooms.bot_practice')}
@@ -458,7 +463,9 @@ export function Practice({
             <ThemeContext.Provider value={theme}>
               <PracticeConfigContext.Provider value={() => edit(true)}>
                 <GameModalContent>
-                  {table(match)}
+                  <TableExitContext.Provider value={<TableExitIcons practice leave={back} />}>
+                    {table(match)}
+                  </TableExitContext.Provider>
                   {settings}
                   {exitDialog}
                 </GameModalContent>

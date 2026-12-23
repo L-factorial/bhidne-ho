@@ -64,6 +64,7 @@ const messages: Record<string, UiKey> = {
   'This room has reached its open-table limit.': 'feedback.room_table_limit',
   'Leave your existing seat before creating another table.': 'feedback.create_leave_first',
   'Already seated at another active table.': 'feedback.invitee_seated',
+  'Leave your current table before joining another one.': 'feedback.leave_first',
   'A player is already seated at another table.': 'feedback.player_seated',
   'You are no longer a member of this room.': 'feedback.room_membership_lost',
   'The table changed. Refresh and try again.': 'feedback.table_changed',

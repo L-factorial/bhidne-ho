@@ -1,6 +1,7 @@
 // Run against the local guest-enabled API serving the web export.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const { openRoomHatterika } = require('./helpers/open-room-hatterika.cjs');
 const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
 
 (async () => {
@@ -69,7 +70,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
       { session, room, game: null }
     );
     await page.reload();
-    await tap('hatterika-open');
+    await openRoomHatterika(page);
     await check('hatterika', 'room');
     assert.deepEqual(errors, []);
   } finally {

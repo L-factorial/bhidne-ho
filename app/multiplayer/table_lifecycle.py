@@ -96,6 +96,15 @@ class GameTableLifecycle:
         else:
             game.users.remove(user)
             table.phase = 'OPEN'  # A changed formation must be explicitly locked again.
+            available = 0
+            while available < len(table.queue) and len(game.users) + available < game.capacity:
+                try:
+                    await self._ensure_available(table.queue[available], game)
+                    available += 1
+                except HTTPException as exc:
+                    if exc.status_code != 409:
+                        raise
+                    table.queue.pop(available)
             self._promote(game)
             if not game.users:
                 game.ended = True
@@ -171,7 +180,7 @@ class GameTableLifecycle:
                         existing['reservation_sequence'] = len(table.events)
                         table.emit('SEAT_INVITED', position_id=position_id, recipient=recipient)
                 elif command == 'join-queue':
-                    self._ensure_available(user_id, game)
+                    await self._ensure_available(user_id, game)
                     if me['is_seated']:
                         reject('ALREADY_SEATED', 'You already have a seat.')
                     if table.phase == 'ENDED':
@@ -225,7 +234,7 @@ class GameTableLifecycle:
                     if offer.status != 'PENDING' or table.phase != 'COMPLETED':
                         reject('OFFER_NOT_PENDING', 'This offer is no longer available.')
                     if command == 'accept-seat':
-                        self._ensure_available(user_id, game)
+                        await self._ensure_available(user_id, game)
                         if user_id in table.seats(game) or table.next_seats[offer.seat_id - 1] is not None:
                             reject('SEAT_UNAVAILABLE', 'This seat is no longer transferable.')
                         table.next_seats[offer.seat_id - 1] = user_id

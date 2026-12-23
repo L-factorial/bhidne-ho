@@ -3,8 +3,15 @@ import {AppText as Text} from './AppText';
 import { ui } from '../i18n/copy.ts';
 import { useUiLanguage } from '../i18n/useUiLanguage';
 import {StyleSheet, View} from 'react-native';
-import { physicalLabel, type MarriageWinningMeld } from '../multiplayer/marriage';
+import { physicalLabel, type MarriageMeld, type MarriageWinningMeld } from '../multiplayer/marriage';
 import { radii, fonts, useTheme, useThemedStyles, type ThemeColors } from '../theme';
+
+export function shownHeading(groups: MarriageMeld[]) {
+  if (groups.every(g => g.meld_type === 'pure_sequence')) return ui('marriage.sequences');
+  if (groups.every(g => g.meld_type === 'dublee')) return ui('marriage.dublees');
+  if (groups.every(g => g.meld_type === 'tunnela')) return ui('marriage.tunnelas');
+  return ui('marriage.shown_groups');
+}
 
 export function MarriageMeldCards({ groups, hideLabels = false }: { groups: MarriageWinningMeld[]; hideLabels?: boolean }) {
   useUiLanguage();

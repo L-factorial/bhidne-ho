@@ -8,10 +8,14 @@ import { TableSurface } from './TableSurface';
 import {View} from 'react-native';
 import { seatedOrder, tableSeatGeometry } from '../multiplayer/tableSeats';
 
+type SeatGeometry = Omit<ReturnType<typeof tableSeatGeometry>, 'positions'> & {
+  positions: { x: number; y: number; height?: number }[];
+};
+
 export function TableSeatLayout<T extends { id: string }>({ players, viewerId, compact = false, fill = false, renderSeat, children, testID, game = 'callbreak', capacity, geometry, hideHint = false }: {
-  hideHint?:boolean; geometry?: (count: number, width: number) => ReturnType<typeof tableSeatGeometry>;
+  hideHint?:boolean; geometry?: (count: number, width: number) => SeatGeometry;
   capacity?: number; game?: 'callbreak' | 'marriage'; players: T[]; viewerId: string; compact?: boolean; fill?: boolean; renderSeat: (player: T, index: number) => ReactNode;
-  children: ReactNode | ((layout: ReturnType<typeof tableSeatGeometry>, ordered: T[]) => ReactNode); testID?: string;
+  children: ReactNode | ((layout: SeatGeometry, ordered: T[]) => ReactNode); testID?: string;
 }) {
   useUiLanguage();
   const { colors: c } = useTheme();
@@ -27,9 +31,13 @@ export function TableSeatLayout<T extends { id: string }>({ players, viewerId, c
   const visualIndex = (position:number) => (position - ownPosition + slotCount) % slotCount;
   const ordered = seatedOrder(players, viewerId);
   const minimumHeight = Math.max(fill ? 320 : 0, rowHeight * 2 + 44 + (capacity ? centerHeight : 0));
-  const base = geometry ? geometry(capacity || ordered.length, width) : tableSeatGeometry(capacity || ordered.length, width, compact, Math.max(fill ? height : capacity ? 400 : 360, minimumHeight));
+  const base: SeatGeometry = geometry ? geometry(capacity || ordered.length, width) : tableSeatGeometry(capacity || ordered.length, width, compact, Math.max(fill ? height : capacity ? 400 : 360, minimumHeight));
   const seatHeight = geometry ? base.seatHeight : Math.max(base.seatHeight, rowHeight);
-  const layout = {...base,seatHeight,positions:base.positions.map(point=>({...point,y:Math.max(seatHeight/2+14,Math.min(base.height-seatHeight/2-14,point.y))}))};
+  const layout = {...base, seatHeight, positions: base.positions.map(point => {
+    const height = point.height ?? seatHeight;
+    const inset = height / 2 + 14;
+    return {...point, height, y: Math.max(inset, Math.min(base.height - inset, point.y))};
+  })};
   const measureRow = (height:number) => {if(!geometry)setRowHeight(current=>Math.max(current,Math.ceil(height)+8));};
   return <View testID={testID} onLayout={event => { setWidth(event.nativeEvent.layout.width); setHeight(event.nativeEvent.layout.height); }} style={{ width: '100%', maxWidth: 760, alignSelf: 'center', height: fill ? undefined : layout.height, flex: fill ? 1 : undefined, minHeight: fill ? minimumHeight : undefined, maxHeight: undefined }}>
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 4, right: 4 }}><TableSurface game={game} /></View>
@@ -37,8 +45,8 @@ export function TableSeatLayout<T extends { id: string }>({ players, viewerId, c
       const position = positionFor(player.id);
       const point = layout.positions[position ? visualIndex(position) : index];
       const user = arrangement?.snapshot.table?.phase === 'COMPLETED' ? positions?.find(p=>String(p.seat_id)===player.id)?.user_id : arrangement?.snapshot.players?.find(p=>String(p.player_id)===player.id)?.user_id;
-      return <View key={player.id} testID={`table-seat-${player.id}`} style={{ position: 'absolute', width: layout.seatWidth, height: layout.seatHeight,
-        left: point.x - layout.seatWidth / 2, top: point.y - layout.seatHeight / 2 }}><ArrangementSeat onHeight={measureRow} interactive={!!capacity} position={position ?? index+1} userId={user}>{renderSeat(player, index)}</ArrangementSeat></View>;
+      return <View key={player.id} testID={`table-seat-${player.id}`} style={{ position: 'absolute', width: layout.seatWidth, height: point.height,
+        left: point.x - layout.seatWidth / 2, top: point.y - point.height / 2 }}><ArrangementSeat onHeight={measureRow} interactive={!!capacity} position={position ?? index+1} userId={user}>{renderSeat(player, index)}</ArrangementSeat></View>;
     })}
     {!!capacity && Array.from({length:capacity}, (_,index)=>index+1).filter(position => !ordered.some((p,i)=>(positionFor(p.id)??i+1)===position)).map((position,index) => {
       const point = layout.positions[visualIndex(position)];

@@ -7,7 +7,7 @@ and wildcard partitions are now supported under the [normal-finish contract](mar
 Monetary settlement and multi-round matches are not implemented.
 
 The thin Stats / Rules / Points row opens closable overlays. Before starting, the
-creator can select House bonus (default), Simple points, or edit every scoring value
+creator can select Standard 3/10 (default), House bonus, Simple points, or edit every scoring value
 in Rules and save. Everyone sees the saved rules; they lock on start. Points shows
 the final server-calculated itemization, Maal exchange, winner payments, and net
 points for every player. During play it shows a pending message; a manually ended
@@ -43,7 +43,9 @@ game has no settlement. See [scoring](marriage-scoring.md) for exact rules.
    waits until every active player responds; each responding player returns to
    their regular hand view. The rule can be disabled in game-rule configuration.
 3. On your turn, take stock or an eligible discard. Select one card and confirm
-   Discard to pass the turn. The draw phase prompts Take a card. During discard,
+   Discard to pass the turn. Tap the tray header to expand or collapse the hand.
+   Draws, discards and turn changes preserve that choice. Closing the game
+   summary restores the previous tray position. The draw phase prompts Take a card. During discard,
    Select card to discard pulses above the expanded hand, including after reopening
    it; selecting a legal card changes the prompt to Confirm discard and pulses the
    discard button. Tapping another card replaces the discard selection; tapping the
@@ -160,13 +162,11 @@ independently verify actual declaration and finish legality.
 
 Completing Marriage keeps the existing table mounted and sized in place, with a
 Game result button at its center. It does not render a second waiting table or
-open the old winning-hand announcement automatically. The result sheet has a
-fixed wrapping tab grid: Game results, Points computation, then each player's
-name. Game results labels the Maal indicator (Tiplu), Jhiplu and Poplu with card
-faces, separates previously shown groups from the final winning combination,
-and identifies any final discard. Fold wins show their reason without inventing
-a winning combination. Points computation separates Maal counts/settlement,
-win/loss payments and final totals. Player tabs show their final physical cards.
+open the old winning-hand announcement automatically. The result sheet has two tabs. Game results shows the winner,
+Maal indicator (Tiplu), shown groups, remaining winning groups and final discard.
+Fold wins show the reason for the win. Points lists declared Maal, seen status
+and final points. Expanding a player shows the calculation, scoring cards and
+final hand. Shown groups are separated from the other cards in that hand.
 
 The public query now includes `result_maal` and `final_hands` only for a finished
 round (empty/null during play). All players' final hands, including folded hands,
@@ -200,8 +200,7 @@ bulging yellow outline visible on every edge. Its position updates with viewport
 changes. Horizontal swipes over the preview advance/reverse option pages;
 vertical swipes still scroll the cards, and horizontal sub-option gestures are
 handled independently without changing the page. Arrow buttons remain available
-when there are multiple pages. An open preview keeps the hand expanded through
-turn changes so its containing frame stays stable.
+when there are multiple pages. Opening a preview preserves the player's tray choice across turn changes.
 
 A sole qualification route has a centered Dublee or Sequence / Tunnela caption
 instead of tabs. Dublee alternatives use a plain Option 1/n pager with left/right

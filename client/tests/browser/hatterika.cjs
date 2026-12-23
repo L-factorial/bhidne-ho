@@ -1,6 +1,7 @@
 // Local in-memory API serving the exported Expo app at /index.html.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const { openRoomHatterika } = require('./helpers/open-room-hatterika.cjs');
 const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
 
 (async () => {
@@ -26,7 +27,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
       await page.waitForTimeout(300);
       await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-' + name + '.png' });
     };
-    await page.getByTestId('hatterika-open').click();
+    await openRoomHatterika(page);
     await click('Join table');
     for (let i = 0; i < 4; i++) await click('Add bot');
     await click('Start game');
@@ -131,7 +132,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
       { session: other, room, game: null }
     );
     await peer.goto(site + '/index.html');
-    await peer.getByTestId('hatterika-open').click();
+    await openRoomHatterika(peer);
     await peer.getByText('Join table', { exact: true }).click();
     await page.getByText('Ravi', { exact: true }).last().waitFor();
     // The disposable memory server has no account moderation database.

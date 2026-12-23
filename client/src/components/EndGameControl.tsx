@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {AppText as Text} from './AppText';
 import { ui } from '../i18n/copy.ts';
 import { useUiLanguage } from '../i18n/useUiLanguage';
-import { RoomSheet } from './RoomSheet';
+import { ExitDialog } from './TableExitActions';
 import { useState } from 'react';
 import {Pressable, View} from 'react-native';
 import { visualStates, radii, fonts, useTheme } from '../theme';
@@ -24,11 +24,9 @@ export function EndGameControl({ busy, onEnd, compact = false, table = false }: 
   </Pressable>;
   if (compact) return <View>
     {button(label, () => setConfirming(true))}
-    <RoomSheet visible={confirming} presentation="dialog" title={table ? ui("rooms.end_this_table") : ui("rooms.end_this_game")} closeLabel={ui("rooms.cancel_ending_table")} onClose={() => setConfirming(false)}>
-      <Text accessibilityRole="alert" style={{ color: colors.text, fontFamily: fonts.body }}>{confirmation}</Text>
-      {button(ui("common.keep_playing"), () => setConfirming(false))}
-      {button(ui("common.action_everyone", { "action": label }), confirmEnd)}
-    </RoomSheet>
+    {confirming && <ExitDialog title={table ? ui('rooms.end_this_table') : ui('rooms.end_this_game')}
+      detail={confirmation} cancel={ui('common.keep_playing')} confirm={ui('common.action_everyone', { action: label })}
+      busy={busy} onClose={() => setConfirming(false)} onConfirm={confirmEnd} />}
   </View>;
   return <View style={{ backgroundColor: colors.surface, paddingHorizontal: 12, borderRadius: radii.medium }}>
     {confirming ? <>

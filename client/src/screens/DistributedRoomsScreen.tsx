@@ -1,3 +1,4 @@
+import { RoomExitIcons, TableExitContext } from '../components/TableExitActions';
 import {SignupValidation} from '../components/SignupValidation';
 import {validSignupUsername,validSignupPassword} from '../auth/signupValidation';
 import {isActivityCopy} from '../multiplayer/activityCopy';
@@ -258,12 +259,14 @@ export function DistributedRoomsScreen({onExit,invitation,dismissInvitation}: {o
       {action.status==='pending'&&button(ui("common.pending_action"),()=>void controller.current?.recover())}
       {button(chatOpen?ui("common.close_chat"):ui("social.chat"),()=>{setNotificationGameId(undefined);setChatOpen(v=>!v);})}
       {chatOpen&&runtime&&<DistributedChat key={notificationChatScope} root={runtime} initialScope={notificationChatScope} view={{...snapshot,room_id:selected.room,durable_game_id:notificationGameId??snapshot.durable_game_id}}/>}
+      <TableExitContext.Provider value={<RoomExitIcons snapshot={snapshot} busy={busy} act={command => void table(command)} />}>
       {snapshot.game_type==='flush'?<FlushTable {...common} social={{...social,send:text=>sendPoke(null,text)}}
         onSave={data=>void table('flush-settings',data)} onStart={rules_revision=>start({rules_revision})} onLock={()=>void table('lock')}/>
       :snapshot.game_type==='marriage'?<MarriageTable {...common} social={social} onSave={scoring=>void table('marriage-settings',{scoring})}
         onStart={()=>start()} onTableAction={command=>void table(command)}/>
       :<LiveGameTable {...common} social={social} onSave={settings=>void table('settings',settings)} onStart={()=>start()}
         onNextDeal={()=>void game('NEXT_DEAL',{deal_number:snapshot.round_review?.deal_number})} onTableAction={command=>void table(command)}/>}
+      </TableExitContext.Provider>
       <PokeOverlay pokes={pokes} matchId={snapshot.match_id}/>
     </View></TableAvatarProvider></PushProvider>;
   }

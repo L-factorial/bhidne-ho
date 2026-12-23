@@ -114,6 +114,9 @@ def test_room_bids(monkeypatch):
             v = client.get(url, headers=headers).json()['version']
             return client.post(url, headers=headers, json=dict(kind=kind, version=v))
         assert act(a, 'join').is_success and act(b, 'join').is_success
+        hosted = '/test-games/' + room
+        create = dict(game_type='marriage', player_count=2)
+        assert client.post(hosted, headers=a, json=create).status_code == 409
         assert act(b, 'start').status_code == 409
         match = act(a, 'start').json()['match']
         body = dict(kind='bid', match=match, round=1, card=13)
@@ -136,6 +139,12 @@ def test_room_bids(monkeypatch):
         new_game = act(a, 'start').json()
         assert new_game['match'] != match and new_game['social'] == []
         assert client.post(url+'/social', headers=a, json=social).status_code == 403
+        assert act(a, 'leave').is_success
+        lobby = client.post(hosted, headers=a, json=create).json()
+        assert client.get(url, headers=a).json()['seated_elsewhere']
+        assert act(a, 'join').status_code == 409
+        assert client.post(hosted+'/end', headers=a, json={'match_id':lobby['match_id']}).is_success
+        assert act(a, 'join').is_success
 
 
 async def test_shared_storage(database):
@@ -257,3 +266,88 @@ async def test_private_match_social(database):
         bid = dict(kind='bid', match=match, round=1, card=13)
         assert (await client.post(url, headers=a, json=bid)).json()['bid'] == 13
         assert (await client.get(url, headers=b)).json()['bid'] is None
+
+
+async def test_room_seat_blocks_all_public_queues_and_other_rooms_until_release(database):
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from app.durable_games.public_play import PublicPlay
+    from app.durable_games.table_executor import TableLaneExecutor
+
+    pool, _, _, users = database
+    tables, public = Tables(pool), PublicPlay(pool)
+    player = UUID(int=1)
+    await pool.execute("INSERT INTO rooms(id,creator_id,name,visibility) VALUES ('other',%s,'Other','private')", (player,))
+    await pool.execute("INSERT INTO room_memberships(room_id,user_id) VALUES ('other',%s)", (player,))
+
+    async def act(kind, room='room'):
+        view = await tables.access(None, room, users[0], None)
+        return await tables.access(None, room, users[0], Change(kind=kind, version=view['version']))
+
+    await act('join')
+    assert (await public.state(player))['seated_elsewhere']
+    for queue in public.queues.values():
+        assert await queue.join(player, uuid4()) is None
+    assert await TableLaneExecutor._occupied(pool, users[0], uuid4())
+    with pytest.raises(HTTPException) as error:
+        await act('join', 'other')
+    assert error.value.status_code == 409
+    await act('bot')
+    await act('start')
+    await act('end')
+    assert not (await public.state(player))['seated_elsewhere']
+    await act('join', 'other')
+    with pytest.raises(HTTPException):
+        await act('start')
+    await act('leave', 'other')
+    await act('start')
+    await act('leave')
+    assert await public.queues['hatterika'].join(player, uuid4())
+
+
+async def test_public_and_hosted_seats_block_hatterika_until_exit(database):
+    from fastapi import HTTPException
+    from app.durable_games.checkpoints import capture_checkpoint
+    from test_public_play import started
+    from test_checkpoint_store import host_game
+
+    pool, store, fence, users = database
+    tables = Tables(pool)
+    public, players, match = await started(pool, 'hatterika', 2)
+    join = Change(kind='join', version='')
+    with pytest.raises(HTTPException) as error:
+        await tables.access(None, 'room', users[0], join)
+    assert error.value.detail['code'] == 'PLAYER_ALREADY_AT_TABLE'
+    await public.exit(players[0], match)
+    assert (await tables.access(None, 'room', users[0], join))['seated']
+    host, game = await host_game(users[2:], 'marriage', started=False)
+    try:
+        await store.save(capture_checkpoint(game, table_revision=0), expected_revision=None, fence=fence)
+        view = await tables.access(None, 'room', users[2], None)
+        with pytest.raises(HTTPException):
+            await tables.access(None, 'room', users[2], Change(kind='join', version=view['version']))
+        assert (await public.state(UUID(int=3)))['seated_elsewhere']
+    finally:
+        await host.close()
+
+
+async def test_ready_public_match_rechecks_room_seat(database):
+    from uuid import uuid4
+    from app.durable_games.public_play import PublicPlay
+    pool, _, _, users = database
+    public = PublicPlay(pool)
+    queue = public.queues['hatterika']
+    for i in (1,2):
+        await queue.join(UUID(int=i), uuid4())
+    for i in (1,2):
+        player = UUID(int=i)
+        await queue.respond(player, (await public.state(player))['offer_id'], accept=True)
+    await pool.execute('UPDATE matchmaking_batches SET expires_at=now()')
+    await queue.tick()
+    assert (await public.state(UUID(int=1)))['status'] == 'starting'
+    await Tables(pool).access(None, 'room', users[0], Change(kind='join',version=''))
+    await public.tick()
+    await queue.tick()
+    assert (await public.state(UUID(int=1)))['status'] == 'idle'
+    assert (await public.state(UUID(int=2)))['status'] == 'queued'
+    assert not (await pool.execute('SELECT * FROM public_participants')).rows

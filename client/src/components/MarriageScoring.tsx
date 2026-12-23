@@ -4,9 +4,8 @@ import {AppText as Text} from './AppText';
 import { ui, uiLabel } from '../i18n/copy.ts';
 import { useUiLanguage } from '../i18n/useUiLanguage';
 import { MarriageMeldCards } from './MarriageMeldCards';
-import { PlayerAvatar } from './PlayerAvatar';
 import { visualStates, radii, gameControlFinish, gameHeadingFinish, fonts, useThemedStyles, type ThemeColors } from '../theme';
-import { RoundResultsTable } from './RoundResultsTable';
+import { MarriageRoundResults } from './MarriageRoundResults';
 import { FormScrollView } from './FormInput';
 import { type ReactNode } from 'react';
 import { RuleProposalButton } from './RuleProposalButton';
@@ -58,7 +57,7 @@ export function MarriageScoring({ snapshot, busy, error, onSave, introduction, c
     <Text style={s.heading}>{ui("marriage.scoring_rules")}</Text>
     <Text style={s.text}>{concise ? ui(editable ? 'common.rules_config_editable' : 'common.rules_config_read_only') : editable ? ui("marriage.preset_help") : ui("marriage.locked_rules_help")}</Text>
     {tab === 'bets' && <>{editable && <View style={s.row}>{Object.entries(snapshot.marriage_scoring_presets || {}).map(([key, rules]) =>
-      <View key={uiLabel(key, 'marriage')}>{button(key === 'house' ? ui("marriage.house_bonus_default") : ui("marriage.simple_points"), () => setDraft({...rules,alter:rules.alter || [0,0,0],initial_tunnela_declaration:rules.initial_tunnela_declaration ?? false}), JSON.stringify(draft) === JSON.stringify(rules))}</View>)}</View>}
+      <View key={uiLabel(key, 'marriage')}>{button(key === 'standard' ? ui("marriage.standard_points") : key === 'house' ? ui("marriage.house_bonus") : ui("marriage.simple_points"), () => setDraft({...rules,alter:rules.alter || [0,0,0],initial_tunnela_declaration:rules.initial_tunnela_declaration ?? false}), JSON.stringify(draft) === JSON.stringify(rules))}</View>)}</View>}
     <Text style={s.text}>{ui("marriage.totals_for_1_2_3_copies_or_combinations")}</Text>
     {tables.map(key => <View key={uiLabel(key, 'marriage')} style={s.row}><Text style={[s.text, s.label]}>{uiLabel(labels[key], 'marriage')}</Text>
       {draft[key].map((value, i) => <View key={i}>{input(ui("common.scoring_total", {label: uiLabel(labels[key], "marriage"), number: i + 1}), value, n => setDraft({ ...draft, [key]: draft[key].map((v, j) => i === j ? n : v) }))}</View>)}
@@ -83,48 +82,14 @@ export function MarriageScoring({ snapshot, busy, error, onSave, introduction, c
     </FormFooter></View>;
 }
 
-export function MarriageRoundResults({ snapshot }: { snapshot: RoomSnapshot }) {
-  const uiLanguage = useUiLanguage();
-  const scores = snapshot.marriage?.public.scores;
-  if (!scores) return null;
-  const name = (id: string) => snapshot.players?.find(p => String(p.player_id) === id)?.display_name || ui("common.player_number", { "number": id });
-  const signed = (n: number) => n > 0 ? `+${n}` : String(n);
-  return <RoundResultsTable subtitle={ui("marriage.winner_player", { "player": name(scores.winner) })} columns={[ui('marriage.maal_net'),ui('marriage.payment_short'),ui('flush.total')]} rows={scores.players.map(p => ({
-    id: p.player_id, name: name(p.player_id), avatarUrl: snapshot.players?.find(player => String(player.player_id) === p.player_id)?.avatar_url,
-    own: p.player_id === String(snapshot.your_player_id), winner: p.player_id === scores.winner,
-    values: [{ text: signed(p.maal_net), amount:p.maal_net }, { text: signed(p.winner_payment), amount: p.winner_payment }, { text: signed(p.net_points), amount: p.net_points }],
-  }))} />;
-}
-
 export function MarriagePoints({ snapshot, computationOnly=false }: { snapshot: RoomSnapshot; computationOnly?:boolean }) {
   const uiLanguage = useUiLanguage();
   const s = useThemedStyles(createStyles);
   const scores = snapshot.marriage?.public.scores;
-  const name = (id: string) => snapshot.players?.find(p => String(p.player_id) === id)?.display_name || ui("common.player_number", { "number": id });
-  const signed = (n: number) => n > 0 ? `+${n}` : String(n);
   return <View testID="marriage-points" style={s.section}>
     {!scores ? <Text style={s.text}>{snapshot.status === 'ended' ? ui("marriage.ended_points_help")
       : snapshot.status === 'finished' ? ui("common.this_round_has_no_scoring_breakdown_available") : ui("marriage.pending_points_help")}</Text> : <>
-      <MarriageRoundResults snapshot={snapshot} />
-      <Text style={s.text}>{ui("marriage.total_maal", {points:scores.total_maal})}</Text>
-      {scores.players.map(p => <View key={p.player_id} style={s.player}>
-        <View style={s.row}><PlayerAvatar uri={snapshot.players?.find(player => String(player.player_id) === p.player_id)?.avatar_url} />
-          <Text style={s.heading}>{name(p.player_id)}: {signed(p.net_points)} {ui("marriage.points")}</Text></View>
-        <Text style={s.text}>{p.has_seen_maal ? ui("marriage.maal_seen") : ui("marriage.maal_not_seen")}{p.eligible ? '' : ui("common.not_eligible_maal")}</Text>
-        <Text accessibilityRole="header" style={s.heading}>{ui('marriage.maal_breakdown')}</Text>
-        {!p.items.length && <Text style={s.text}>{p.eligible ? ui("marriage.no_scoring_cards") : ui("marriage.maal_points_are_not_counted_because_maal_was_not_seen")}</Text>}
-        {p.items.map((item, i) => <View key={i} style={{ gap: 6 }}>
-          <Text style={s.text}>{ui("marriage.item_count_points_points", { "item": uiLabel(item.label, "marriage"), "count": item.count, "points": item.points })}</Text>
-          {!!item.card_ids?.length && <MarriageMeldCards groups={[{ meld_type: 'set', card_ids: item.card_ids }]} hideLabels />}
-          {item.label === 'Tunnela bonus' && <Text style={s.text}>{ui("marriage.additional_bonus", { "count": item.count, "rate": scores.rules.tunnela_bonus, "points": item.points })}</Text>}
-        </View>)}
-        <Text style={s.text}>{ui("marriage.own_maal_points", { "points": p.maal_points })}</Text>
-        <Text style={s.text}>{ui("marriage.maal_net_formula", { "players": scores.players.length, "own": p.maal_points, "total": scores.total_maal, "net": signed(p.maal_net) })}</Text>
-        <Text accessibilityRole="header" style={s.heading}>{ui("marriage.win_loss_payment")}</Text>
-        <Text style={s.text}>{ui("marriage.winner_payment_points", { "points": signed(p.winner_payment) })}</Text>
-        <Text style={[s.heading,{paddingVertical:12,fontSize:19}]}>{ui("marriage.final_total")}: {signed(p.net_points)}</Text>
-        <Text style={s.text}>{ui("marriage.net_maal_payment_total", { "maal": signed(p.maal_net), "payment": signed(p.winner_payment), "total": signed(p.net_points) })}</Text>
-      </View>)}
+      <MarriageRoundResults snapshot={snapshot} scores={scores} />
       {!computationOnly && (snapshot.marriage?.public.won_by_fold ? <Text style={s.text}>{ui("marriage.fold_win_help")}</Text> : <>
       <Text accessibilityRole="header" style={s.heading}>{ui("marriage.winning_declaration")}</Text>
       <MarriageMeldCards groups={snapshot.marriage?.public.normal_finish?.melds || [
@@ -144,5 +109,4 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   heading: { ...gameHeadingFinish(colors), color: colors.accent, fontFamily: fonts.medium, fontSize: 16 },
   input: { width: 46, minHeight: 44, color: colors.text, backgroundColor: colors.surfaceRaised, borderRadius: 6, textAlign: 'center' },
   button: { ...gameControlFinish(colors), padding: 10, minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radii.medium }, selected: { backgroundColor: colors.successSurface },
-  player: { gap: 5, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.border },
 });

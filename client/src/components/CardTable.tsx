@@ -49,12 +49,14 @@ export function CardTable({ liveWins = false, height, players, viewerId, activeP
   const fit = detailedStats && fontScale <= 1 && ratio >= .8 ? Math.min(1, ratio) : 1;
   const displayHeight = detailedStats ? naturalHeight * fit : undefined;
   return <View style={{ width, height: displayHeight }}><View style={{width:width/fit,alignSelf:'center',transformOrigin:'top center',transform:[{scale:fit}]}}><TableSeatLayout testID="card-table" players={players} viewerId={viewerId} compact={compact}
-    geometry={detailedStats ? (count, availableWidth) => callBreakSeatGeometry(count, availableWidth, fontScale, seatHeight, naturalHeight) : undefined}
+    geometry={detailedStats ? (count, availableWidth) => callBreakSeatGeometry(count, availableWidth, fontScale, seatHeight, naturalHeight, compact) : undefined}
     renderSeat={(player, index) => <PlayerSeat playerId={Number(player.id)} name={player.name} mine={player.id === viewerId} active={player.id === activePlayerId}
       inlineStatus={detailedStats && fontScale <= 1 && (players.length < 4 || index !== 1 && index !== players.length - 1)} connected={player.connected} avatarUrl={player.avatarUrl} compact={compact} dealer={dealerId === player.id}
-      status={!showScores ? player.cardsRemaining ? `${player.cardsRemaining} cards` : 'Waiting' : compact ? `${player.bid || '—'} / ${player.tricks}` : `Bid ${player.bid || '—'} · Won ${player.tricks}`}
+      status={!showScores ? player.cardsRemaining ? `${player.cardsRemaining} cards` : 'Waiting' : ui('common.stats_seat_current', {
+        won: player.tricks, bid: player.currentBid === null ? '—' : player.currentBid ?? player.bid,
+      })}
       bidStatus={detailedStats && showScores ? {bid:player.currentBid === null ? null : player.currentBid ?? player.bid,wins:player.tricks,live:liveWins} : undefined}
-      statusRows={detailedStats && showScores ? [`${player.currentBid === null ? '—' : player.currentBid ?? player.bid} / ${player.tricks}`, ''] : undefined}
+      statusRows={detailedStats && showScores ? [`${player.tricks} / ${player.currentBid === null ? '—' : player.currentBid ?? player.bid}`, ''] : undefined}
       onLayout={detailedStats ? event => { const height = event.nativeEvent.layout.height + 8; setSeatMeasurement(current => current.key === measurementKey && current.height >= height ? current : { key: measurementKey, height }); } : undefined}
       testID={player.id === viewerId ? 'your-seat' : 'opponent-seat'}
       onPress={onPokePlayer && player.id !== viewerId && player.connected !== false ? () => onPokePlayer(player.id) : undefined} />}>

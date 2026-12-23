@@ -9,7 +9,7 @@ import {MarriageTable} from '../screens/MarriageTable';
 import {useTheme} from '../theme';
 import {AppText as Text} from './AppText';
 import {GameModalContent, GameModalRoot} from './GameModal';
-import {RoomSheet} from './RoomSheet';
+import {ExitDialog, TableExitContext, TableExitIcons} from './TableExitActions';
 
 export function PublicMatch({snapshot, busy, error, send}: {
   snapshot: RoomSnapshot; busy: boolean; error: string; send: (operation:string, body:object)=>void;
@@ -36,15 +36,18 @@ export function PublicMatch({snapshot, busy, error, send}: {
       <View style={{flex:1, backgroundColor:c.background, paddingTop:insets.top, paddingBottom:insets.bottom,
         paddingLeft:insets.left, paddingRight:insets.right}}>
         <View accessibilityViewIsModal style={{flex:1, overflow:'hidden'}}>
-          {snapshot.game_type==='marriage' ? <MarriageTable {...props}/> : <LiveGameTable {...props}/>}
+          <TableExitContext.Provider value={!finished && <TableExitIcons busy={busy} leave={back} />}>
+            {snapshot.game_type==='marriage' ? <MarriageTable {...props}/> : <LiveGameTable {...props}/>}
+          </TableExitContext.Provider>
         </View>
+        {finished && <Pressable testID="public-results-back" accessibilityRole="button" disabled={busy}
+          onPress={exit} style={{margin:12,minHeight:48,borderRadius:12,justifyContent:'center',backgroundColor:c.primary}}>
+          <Text style={{textAlign:'center',color:c.onPrimary}}>{ui('rooms.back_to_public_play')}</Text>
+        </Pressable>}
       </View>
-      <RoomSheet visible={confirm} title={ui('rooms.public_leave')} closeLabel={ui('common.cancel')} onClose={()=>setConfirm(false)}>
-        <Text style={{color:c.text}}>{ui(marriage ? 'rooms.public_leave_marriage' : 'rooms.public_leave_callbreak')}</Text>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={exit} style={{paddingVertical:18}}>
-          <Text style={{color:c.danger}}>{ui('rooms.public_leave')}</Text>
-        </Pressable>
-      </RoomSheet>
+      {confirm && !finished && <ExitDialog title={ui('rooms.public_leave')} confirm={ui('rooms.public_leave')}
+        detail={ui(marriage ? 'rooms.public_leave_marriage' : 'rooms.public_leave_callbreak')}
+        busy={busy} onClose={()=>setConfirm(false)} onConfirm={exit} />}
     </GameModalContent>
   </GameModalRoot>;
 }

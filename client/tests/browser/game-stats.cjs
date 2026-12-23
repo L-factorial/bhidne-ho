@@ -99,7 +99,7 @@ if (require.main === module) (async () => {
       await hand.click(); await stats.waitFor({state:'hidden'}); await page.getByTestId('hand-attention-expanded').waitFor();
       await page.getByTestId('game-stats-toggle').click(); await stats.waitFor(); await hand.waitFor();
       if (kind !== 'callbreak') assert.equal(await stats.getByRole('tab',{name:'All',exact:true}).getAttribute('aria-selected'),'true');
-      await stats.getByTestId('game-stats-close').click(); await stats.waitFor({state:'hidden'}); await hand.waitFor();
+      await stats.getByTestId('game-stats-close').click(); await stats.waitFor({state:'hidden'}); await page.getByTestId('hand-attention-expanded').waitFor();
       await page.getByRole('button',{name:'Table menu',exact:true}).click();
       const drawer = page.getByTestId(`${kind}-menu-drawer`); await drawer.waitFor();
       assert.ok(await drawer.evaluate(node=>[...node.querySelectorAll('[role="button"]')].every(button=>{const a=button.getBoundingClientRect(),b=node.getBoundingClientRect();return a.left>=b.left&&a.right<=b.right+1;})), `${kind} drawer controls overflow horizontally`);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canSubmitMarriage, marriageFace, physicalLabel, marriageSuggestions, marriageUsesArc } from '../src/multiplayer/marriage.ts';
+import { finalWinningGroups, canSubmitMarriage, marriageFace, physicalLabel, marriageSuggestions, marriageUsesArc } from '../src/multiplayer/marriage.ts';
 test('physical display labels hide copies and name Joker', () => {
   assert.equal(new Set([0,1,2].map(i => physicalLabel(`D${i}:7H`))).size, 1);
   assert.equal(marriageFace({rank:14, suit:'S'}), 'A♠');
@@ -49,4 +49,14 @@ test('declaration submission uses the supported exact group routes', () => {
   assert.equal(canSubmitMarriage([s,t,s]), 'SHOW_INITIAL_MELDS');
   assert.equal(canSubmitMarriage(Array(6).fill(d)), null);
   assert.equal(canSubmitMarriage([s,d,t]), null);
+});
+
+test('winning groups exclude shown cards in any order but keep other decks and new pairs', () => {
+  const shown = {meld_type:'pure_sequence', card_ids:['D0:2C','D0:3C','D0:4C']};
+  const copy = {meld_type:'pure_sequence', card_ids:['D1:2C','D1:3C','D1:4C']};
+  const finish = [copy, {...shown, card_ids:[...shown.card_ids].reverse()}];
+  assert.deepEqual(finalWinningGroups([shown], finish), [copy]);
+  assert.deepEqual(finalWinningGroups([], finish), finish);
+  const pair = {meld_type:'dublee', card_ids:['D0:5H','D1:5H']};
+  assert.deepEqual(finalWinningGroups([{meld_type:'dublee',card_ids:['D0:6H','D1:6H']}], [pair]), [pair]);
 });

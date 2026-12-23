@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gameRequestFeedback} from '../src/multiplayer/gameRequestFeedback.ts';
-import {updateHandDrawer} from '../src/multiplayer/handDrawer.ts';
 import {retryingError, playerError} from '../src/multiplayer/playerError.ts';
 import {ui} from '../src/i18n/copy.ts';
 import i18n from '../src/i18n/core.ts';
@@ -21,22 +20,10 @@ test('shared game feedback uses progress for pending writes and reconnection in 
  } finally { await i18n.changeLanguage('en'); }
 });
 
-test('retry activity preserves the pending Call Break card and manually collapsed hand',()=>{
- const state={open:false,entered:'turn',deal:'deal',pending:{card:'AS',revision:5}};
- const feedback=gameRequestFeedback(retryingError(Error('offline')),false,false,false);
- const input={deal:'deal',turn:'turn',revision:5,hand:['AS','KH'],busy:false,error:feedback.error};
- assert.deepEqual(updateHandDrawer(state,input),state);
- const confirmed=updateHandDrawer(state,{...input,revision:6,hand:['KH']});
- assert.equal(confirmed.pending,null);assert.equal(confirmed.open,false);
-});
-
-test('actual rejections remain actionable and recover the Call Break hand',()=>{
+test('retry activity and actionable rejections remain distinct',()=>{
+ assert.deepEqual(gameRequestFeedback(retryingError(Error('offline')),false,false,false),{error:'',active:true});
  const denial=playerError({code:'NOT_YOUR_TURN'});
- const feedback=gameRequestFeedback(denial,false,true,false);
- assert.deepEqual(feedback,{error:denial,active:false});
- const state={open:false,entered:'turn',deal:'deal',pending:{card:'AS',revision:5}};
- const next=updateHandDrawer(state,{deal:'deal',turn:'turn',revision:5,hand:['AS','KH'],busy:false,error:feedback.error});
- assert.equal(next.open,true);assert.equal(next.pending,null);
+ assert.deepEqual(gameRequestFeedback(denial,false,true,false),{error:denial,active:false});
 });
 
 test('an authoritative own-turn view clears only the obsolete turn rejection in every game',async()=>{

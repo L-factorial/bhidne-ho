@@ -36,6 +36,11 @@ class RoomTable(Table):
         if not isinstance(action, Social):
             if action:
                 self.act(user, action)
+                # End keeps the roster and scores for a possible rematch, but
+                # no longer holds seats. Starting again must reacquire them.
+                if action.kind in ('end', 'start'):
+                    for seat in self.seats:
+                        seat.released = action.kind == 'end'
             return
         humans = {i: p.user for i, p in enumerate(self.seats, 1) if not p.bot}
         if user not in humans.values() or self.match != action.match:

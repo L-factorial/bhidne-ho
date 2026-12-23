@@ -16,18 +16,18 @@ describes duplicate bonuses, marriage groups replacing their constituent values,
 pairwise Maal settlement, and additional payments to the winner. Our configurable
 initial Tunnela declaration is documented in [the engine guide](marriage.md#initial-tunnela-declaration).
 
-| Option | House bonus (default) | Simple points |
-| --- | --- | --- |
-| Tiplu, totals for 1 / 2 / 3 | 3 / 8 / 15 | 3 / 6 / 9 |
-| Jhiplu, totals for 1 / 2 / 3 | 2 / 5 / 10 | 2 / 4 / 6 |
-| Poplu, totals for 1 / 2 / 3 | 2 / 5 / 10 | 2 / 4 / 6 |
-| Man, totals for 1 / 2 / 3 | 2 / 5 / 10 | 2 / 4 / 6 |
-| Marriage, totals for 1 / 2 / 3 | 10 / 25 / 50 | 0 / 0 / 0 (no bonus) |
-| Initial Tunnela declaration | On | On |
-| Extra Tunnela points | 5 per initially declared Tunnela | Off |
-| Maal eligibility | Must have seen Maal | Must have seen Maal |
-| Loser payment, seen / unseen Maal | 3 / 10 | 3 / 10 |
-| Extra per loser for Dublee winner | 5 | 0 |
+| Option | Standard 3/10 (default) | House bonus | Simple points |
+| --- | --- | --- | --- |
+| Tiplu, totals for 1 / 2 / 3 | 3 / 6 / 9 | 3 / 8 / 15 | 3 / 6 / 9 |
+| Jhiplu and Poplu, each | 2 / 4 / 6 | 2 / 5 / 10 | 2 / 4 / 6 |
+| Alter | 1 / 2 / 3 | 1 / 2 / 3 | 1 / 2 / 3 |
+| Man | 1 / 2 / 3 | 2 / 5 / 10 | 2 / 4 / 6 |
+| Marriage | 10 / 20 / 30 | 10 / 25 / 50 | 0 / 0 / 0 |
+| Initial Tunnela declaration | On | On | On |
+| Extra points per declared Tunnela | 0 | 5 | Off |
+| Maal eligibility | Seen only | Seen only | Seen only |
+| Loser payment, seen / unseen Maal | 3 / 10 | 3 / 10 | 3 / 10 |
+| Extra per loser for Dublee winner | 0 | 5 | 0 |
 
 Every numeric setting accepts integers 0..1000. Copy tables contain exactly three
 totals; they are not per-card multipliers. Triple Tiplu/triple marriage entries are
@@ -61,10 +61,16 @@ the sum of these payments. Final net is Maal exchange plus winner payment.
 Positive means won; negative means paid. Net points sum to zero. Finishing the
 round does not guarantee a positive net score.
 
-For example, with three players holding Maal totals 10, 2 and 0, Maal nets are
-18, -6 and -12. If the first player wins with Dublee, the second has seen Maal and
-the third has not, house winner payments are +23, -8 and -15. Final nets are
-**+41, -14 and -27**.
+With Standard 3/10, the following four players declare 18 Maal in total.
+The unseen loser cannot claim any Maal and pays both 18 and 10.
+
+| Player | Declared Maal | Maal settlement | Game settlement | Net |
+| --- | ---: | ---: | ---: | ---: |
+| Winner | 10 | +22 | +16 | +38 |
+| Seen loser | 5 | +2 | −3 | −1 |
+| Seen loser | 3 | −6 | −3 | −9 |
+| Unseen loser | 0 | −18 | −10 | −28 |
+| Total | 18 | 0 | 0 | 0 |
 
 No calculation is exposed before completion, including after a manual End game.
 Finished projections reveal category counts and values for explanation, not the
@@ -93,8 +99,7 @@ The adapter exposes `GET_SCORES {}` through its common command catalog and exist
 ## UI and verification
 
 The creator opens Rules before start, selects a preset or edits values, and taps
-Save scoring rules. Other seats see read-only values. Unchosen settings use House
-bonus. Unsaved edits are marked and are not used to start. Points opens a scrollable
+Save scoring rules. Other seats see read-only values. New tables use Standard 3/10 by default. Unsaved edits are marked and are not used to start. Points opens a scrollable
 overlay with a close button and displays the final formula and all player rows.
 
 Python tests cover custom rules, duplicate/marriage overlap, Maal eligibility,

@@ -33,24 +33,54 @@ function apply(s,view,finished){s.status=finished?'finished':'playing';s.marriag
   assert.ok(Math.abs(before.height-after.height)<=2,`table height changed ${before.height} -> ${after.height}`);
   await page.screenshot({path:`${out}/finished-table-${width}.png`});await page.getByTestId('marriage-game-result').click();
   const panel=page.getByTestId('marriage-details');await panel.getByRole('tab',{name:'Game results',exact:true}).waitFor();
-  assert.equal(await panel.getByRole('tab').count(),6);
+  assert.equal(await panel.getByRole('tab').count(),2);
   const grid=await panel.getByRole('tablist').boundingBox();
   for(const tab of await panel.getByRole('tab').all()){const box=await tab.boundingBox();assert.ok(box.x>=grid.x-1 && box.x+box.width<=grid.x+grid.width+1);}
   assert.equal(await panel.getByRole('tablist').evaluate(node=>getComputedStyle(node).flexWrap),'wrap');
   await page.getByTestId('marriage-result-maal').waitFor();
   assert.equal(await panel.locator('[aria-label^="tiplu:"]').count(),1);
   assert.equal(await panel.locator('[aria-label^="jhiplu:"], [aria-label^="poplu:"]').count(),0);
-  for(const label of ['Maal','Previously shown groups','Final winning combination'])assert.equal(await panel.getByText(label,{exact:true}).count(),1);
+  for(const label of ['Maal','Sequences','Final winning combination'])assert.equal(await panel.getByText(label,{exact:true}).count(),1);
+  const content=panel.getByTestId('marriage-result-content');
+  assert.equal(await content.locator('[aria-label="2♣"]').count(),1);
+  assert.equal(await content.locator('[aria-label="2♠"]').count(),1);
   await page.screenshot({path:`${out}/game-results-${width}.png`});
   await panel.getByText('Final winning combination',{exact:true}).evaluate(node=>node.scrollIntoView({block:'start'}));await page.screenshot({path:`${out}/winning-combination-${width}.png`});
-  await panel.getByRole('tab',{name:'Points computation',exact:true}).click();await page.getByTestId('marriage-points').waitFor();for(const score of views.after.public.scores.players){for(const [index,amount] of [score.maal_net,score.winner_payment,score.net_points].entries())assert.equal(await page.getByTestId(`result-value-${score.player_id}-${index}`).innerText(),amount>0?'+'+amount:String(amount));}await page.screenshot({path:`${out}/points-${width}.png`});
-  await panel.getByText('Maal breakdown',{exact:true}).first().evaluate(node=>node.scrollIntoView({block:'start'}));await page.screenshot({path:`${out}/maal-breakdown-${width}.png`});
-  for(let i=1;i<=4;i++){
-   const name='Player '+i+(i===1?' (You)':'');await panel.getByRole('tab',{name,exact:true}).click();
-   const cards=views.after.public.final_hands.find(p=>p.player_id===String(i)).cards;
-   for(const card of cards)assert.ok(await panel.locator(`[aria-label="${card.card_type==='man'?'Joker':({11:'J',12:'Q',13:'K',14:'A'}[card.rank]||card.rank)+({S:'♠',H:'♥',C:'♣',D:'♦'}[card.suit])}"]`).count()>0);
-   await page.screenshot({path:`${out}/player-${i}-${width}.png`});
+  await panel.getByRole('tab',{name:'Points',exact:true}).click();await page.getByTestId('marriage-points').waitFor();
+  const table=panel.getByTestId('round-results-table'),scores=views.after.public.scores;
+  const signed=n=>n>0?'+'+n:String(n);
+  await table.getByText('Total maal '+scores.total_maal,{exact:true}).waitFor();
+  assert.equal(await table.getByText('Maal breakdown').count(),0);
+  await page.screenshot({path:`${out}/points-${width}.png`});
+  for(const score of scores.players){
+    const id=score.player_id,row=table.getByTestId('result-player-'+id);
+    assert.equal(await row.getByTestId('result-maal-'+id).innerText(),String(score.maal_points));
+    assert.equal(await row.getByTestId('result-points-'+id).innerText(),signed(score.net_points));
+    assert.ok((await row.innerText()).includes(score.has_seen_maal?'Seen':'Unseen'));
+    assert.ok(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await row.click();
+    const detail=table.getByTestId('result-breakdown-'+id);
+    await detail.getByText('Maal breakdown',{exact:true}).waitFor();
+    assert.equal(await row.getAttribute('aria-expanded'),'true');
+    for(const n of [score.maal_net,score.winner_payment,score.net_points])
+      assert.ok(await detail.getByText(signed(n),{exact:true}).count());
+    if(id===scores.winner){
+      const payments=scores.players.filter(p=>p.player_id!==id).map(p=>Math.abs(p.winner_payment));
+      await detail.getByText('From losers ('+payments.join(' + ')+')',{exact:true}).waitFor();
+      await page.screenshot({path:`${out}/maal-breakdown-${width}.png`});
+    }
+    const hand=detail.getByTestId('result-hand-'+id);
+    await hand.getByText('Final hand',{exact:true}).waitFor();
+    const cards=views.after.public.final_hands.find(p=>p.player_id===id).cards;
+    const expected=cards.map(card=>card.card_type==='man'?'Joker':({11:'J',12:'Q',13:'K',14:'A'}[card.rank]||card.rank)+({S:'♠',H:'♥',C:'♣',D:'♦'}[card.suit]));
+    const actual=await hand.locator('[aria-label]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
+    assert.deepEqual(actual.sort(),expected.sort());
+    if(id===scores.winner)await hand.getByText('Sequences',{exact:true}).waitFor();
+    await hand.evaluate(node=>node.scrollIntoView({block:'start'}));
+    await page.screenshot({path:`${out}/player-${id}-${width}.png`});
+    await row.click();
+    assert.equal(await detail.count(),0);
   }
-  assert.deepEqual(f.errors,[]);assert.deepEqual(f.writes,[]);await f.context.close();console.log(`PASS results ${width}: stable table, labeled Maal, six tabs, scores and all final hands`);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.writes,[]);await f.context.close();console.log(`PASS results ${width}: stable table, labeled Maal, two tabs, scores and all final hands`);
  }
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,6 +1,25 @@
 import type { Change, Player, Table } from '../hatterika/table';
+import { assignBots, botName, restoreBots, seatPortraits, type Bot } from './bots.ts';
 
-export type PracticeTable = { table: Table; deck: number[]; bots: number[][] };
+// Keep identities separate from the pre-shuffled bid orders in bots.
+// Reserve all four seats so resizing a table never renames an opponent.
+export type PracticeTable = { table: Table; deck: number[]; bots: number[][]; roster: Bot[] };
+
+export function restorePractice(state: PracticeTable): PracticeTable {
+  return { ...state, roster: restoreBots(state.roster, 4) };
+}
+
+export function practiceView({ table, roster }: PracticeTable, me: string, profile?: string | null): Table {
+  const avatars = seatPortraits(roster, profile);
+  return {
+    ...table,
+    players: table.players.map((seat, i) => ({
+      ...seat,
+      name: i ? botName(roster[i - 1], me) : me,
+      avatar: avatars[i],
+    })),
+  };
+}
 
 function player(index: number): Player {
   return {
@@ -24,8 +43,9 @@ function shuffled(cards: number[]) {
   return cards;
 }
 
-export function lobby(count = 4): PracticeTable {
+export function lobby(count = 4, roster = assignBots(4, '')): PracticeTable {
   return {
+    roster,
     deck: [],
     bots: [],
     table: {
@@ -49,13 +69,14 @@ export function practiceMove(state: PracticeTable, kind: Change | 'bid', card?: 
   const { table: t } = state;
   const n = t.players.length;
   if (!t.match || t.finished) {
-    if (kind === 'bot' && n < 5) return lobby(n + 1);
-    if (kind === 'remove_bot' && n > 2) return lobby(n - 1);
+    if (kind === 'bot' && n < 5) return lobby(n + 1, state.roster);
+    if (kind === 'remove_bot' && n > 2) return lobby(n - 1, state.roster);
     if (kind !== 'start') return state;
     const hand = Array.from({ length: 15 }, (_, i) => i + 1);
     const prizes = shuffled([...hand.slice(0, 10), -1, -2, -3, -4, -5]);
     // Commit each bot's entire bid order before the first human selection.
     return {
+      roster: state.roster,
       deck: prizes,
       bots: t.players.slice(1).map(() => shuffled([...hand])),
       table: {
@@ -119,6 +140,7 @@ function lock(state: PracticeTable, seat: number, card: number | null): Practice
     total: p.total + (finished ? scores[i] : 0),
   }));
   return {
+    roster: state.roster,
     bots: bots.map((hand) => hand.slice(1)),
     deck: deck.slice(1),
     table: {

@@ -588,7 +588,7 @@ export default {
   "stats_winner": "विजेता: {{player}}",
   "stats_target": "{{player}} सँग",
   "stats_seat_previous": "बोल {{bids}} • बोनस {{bonus}}",
-  "stats_seat_current": "बोल {{bid}} / जित {{won}}",
+  "stats_seat_current": "जितेका हात {{won}} / बोल {{bid}}",
   "game_rules": "खेलका आधारभूत नियम",
   "game_rules_config": "खेल कन्फिग",
   "close_game_rules": "खेलका नियम बन्द गर्ने",

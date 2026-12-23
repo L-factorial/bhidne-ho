@@ -813,6 +813,33 @@ MIGRATIONS = (
         ALTER TABLE public_rating_matches DROP CONSTRAINT public_rating_matches_game_check,
             ADD CHECK (game IN ('callbreak','marriage','hatterika'));
     """),
+    (53, """
+        -- Room Hatterika keeps its roster inside the room snapshot. Old seats
+        -- have no released flag and remain reserved until departure or End.
+        CREATE INDEX hatterika_seat_lookup ON hatterika_tables USING gin ((state->'seats') jsonb_path_ops);
+        CREATE FUNCTION game_seat_conflict(player uuid, own_table uuid DEFAULT NULL,
+                                           own_hatterika text DEFAULT NULL)
+        RETURNS boolean LANGUAGE sql STABLE AS $$
+            SELECT EXISTS (SELECT FROM active_table_players
+                           WHERE user_id=player AND table_id IS DISTINCT FROM own_table)
+                OR EXISTS (SELECT FROM public_participants p JOIN public_matches m ON m.id=p.match_id
+                           WHERE p.player_id=player AND m.status='playing')
+                OR EXISTS (SELECT FROM hatterika_tables h
+                           WHERE h.room_id IS DISTINCT FROM own_hatterika
+                           AND h.state->'seats' @> jsonb_build_array(jsonb_build_object('user','user-'||player::text))
+                           AND NOT h.state->'seats' @> jsonb_build_array(
+                               jsonb_build_object('user','user-'||player::text,'released',true)))
+        $$;
+        CREATE OR REPLACE FUNCTION check_public_match_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM 1 FROM users WHERE id=NEW.user_id FOR UPDATE;
+            IF game_seat_conflict(NEW.user_id, NEW.table_id) THEN
+                RAISE EXCEPTION 'Already seated at another table' USING ERRCODE='23505';
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+    """),
 )
 
 

@@ -16,8 +16,10 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8108';
   await f.context.route(site+'/test-games/room/start',async route=>{
    calls++;await new Promise(resolve=>{release=resolve;});await route.fulfill({status:409,json:{detail:'Test rejection'}});
   });
-  await start.click();const pending=f.page.getByRole('button',{name:'Starting game…',exact:true});
-  await pending.waitFor();assert.equal(await pending.isDisabled(),true);assert.equal(calls,1);
+  const pending=f.page.waitForRequest(site+'/test-games/room/start');
+  await start.click();await pending;
+  await start.and(f.page.locator(':disabled, [aria-disabled=true]')).waitFor();
+  assert.equal(await start.isDisabled(),true);assert.equal(calls,1);
   release();await start.waitFor();await start.evaluate(el=>new Promise((resolve,reject)=>{const t=setInterval(()=>{if(el.getAttribute('aria-disabled')!=='true'){clearInterval(t);resolve();}},50);setTimeout(()=>{clearInterval(t);reject(new Error('Start remains disabled'));},8000);}));assert.equal(await start.isDisabled(),false);
   assert.deepEqual(f.errors,[]);await f.context.close();
   const other=await fixture(browser,kind,4,width,false,s=>{
@@ -28,8 +30,9 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8108';
   await other.page.getByText(/Waiting for .* to start\./).waitFor();
   await other.page.getByRole('button',{name:'Table menu',exact:true}).click();
   const menu=other.page.getByTestId(`${kind}-menu-drawer`);
-  const end=menu.getByRole('button',{name:'End game, Only the creator can end the game.',exact:true});
-  await end.waitFor();assert.equal(await end.isDisabled(),true);
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('button',{name:/^End (game|table)/}).count(),0);
+  assert.equal(await other.page.getByTestId('table-end').count(),0);
   assert.deepEqual(other.errors,[]);await other.context.close();
   const chat=await fixture(browser,kind,4,width,false,undefined,[{type:'TABLE_CHAT_MESSAGE',id:'chat-test',sender_id:'u1',sender_name:'Friend',text:'A table message',ephemeral:true,sent_at:Date.now()}]);
   await chat.page.getByRole('button',{name:'Table menu',exact:true}).click();
@@ -56,6 +59,6 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8108';
    assert.deepEqual(calls.map(c=>c[0]),['next-match','start']);assert.equal(calls[1][1].match_id,'next-fixture');
    assert.deepEqual(replay.errors,[]);await replay.context.close();
   }
-  console.log(`PASS ${kind} ${width}: one-step start, busy/rejection recovery, observer cue and disabled end`);
+  console.log(`PASS ${kind} ${width}: one-step start, busy/rejection recovery, observer cue and organizer-only end`);
  }} finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

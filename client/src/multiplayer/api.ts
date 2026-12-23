@@ -22,7 +22,7 @@ export async function sharedRequest<T>(path: string, session: Session | null, bo
   let timedOut = false;
   const timeout = setTimeout(() => { timedOut = true; abort(); }, 10000);
   const requestId = nextRequestId(), started = Date.now();
-  const operation = body && /\/messages(?:\?|$)/.test(path) ? 'message.send' as const : 'request' as const;
+  const operation = path === '/distributed/public-play/join' ? 'public.join' as const : body && /\/messages(?:\?|$)/.test(path) ? 'message.send' as const : 'request' as const;
   const verb = method || (body ? 'POST' : 'GET');
   let status: number | undefined;
   diagnostic('request.started', {requestId, operation, method: verb});

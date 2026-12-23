@@ -249,7 +249,7 @@ continue to forbid platform imports from `marriage` and `card_utils`.
 The host accepts `POST /test-games/{room_id}/marriage-settings` with
 `{ "match_id": "...", "scoring": { ... } }`. Only the creator may configure a
 waiting game, under the same lock as start. Invalid values return 422, wrong
-creator 403, and stale/started/ended matches 409. Omitted options use house defaults.
+creator 403, and stale/started/ended matches 409. New tables use Standard 3/10 by default.
 Room snapshots expose `marriage_scoring` and `marriage_scoring_presets` before start.
 Start passes an immutable `MarriageRules(scoring=...)` to the standalone engine.
 

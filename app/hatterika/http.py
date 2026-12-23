@@ -35,8 +35,57 @@ class Tables:
         self.pool = pool
         self.memory = {}
         self.lock = Lock()
+        self.host = None
+
+    async def occupied(self, user, *, excluding=None, table_id=None, conn=None):
+        if conn is not None:
+            conflict, = await (await conn.execute('SELECT game_seat_conflict(%s,%s,%s)',
+                                                   (internal_id(user), table_id, excluding))).fetchone()
+            return conflict
+        if self.pool:
+            async with self.pool.connection() as connection:
+                return await self.occupied(user, excluding=excluding, table_id=table_id, conn=connection)
+        for room, table in list(self.memory.items()):
+            seat = table.seat(user)
+            if room != excluding and seat and not seat.released:
+                if not self.host or user in await self.host.rooms.members(room):
+                    return True
+        return False
+
+    async def _elsewhere(self, user, room, conn):
+        if self.host and self.host._occupied_game(user):
+            return True
+        return await self.occupied(user, excluding=room, conn=conn)
+
+    async def _view(self, room, user, table, hidden=(), conn=None):
+        view = table.project(user, hidden)
+        seat = table.seat(user)
+        if (not seat or seat.released) and await self._elsewhere(user, room, conn):
+            view['seated_elsewhere'] = True
+        return view
+
+    async def _check_seats(self, room, user, table, action, conn=None):
+        if not isinstance(action, Change) or action.kind not in ('join', 'start'):
+            return
+        if action.kind == 'start' and table.owner != user:
+            raise ValueError('Only the host can do that.')
+        candidates = [user] if action.kind == 'join' else [p.user for p in table.seats if not p.bot]
+        if conn:
+            # Same identity locks as hosted table commands and public match creation.
+            await conn.execute('SELECT id FROM users WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE',
+                               ([internal_id(u) for u in candidates],))
+        for candidate in candidates:
+            if await self._elsewhere(candidate, room, conn):
+                code = 'PLAYER_ALREADY_AT_TABLE' if candidate == user else 'OTHER_PLAYER_SEATED'
+                raise HTTPException(409, {'code': code, 'detail': 'A player is already seated at another table.'})
 
     async def access(self, app, room, user, action):
+        if self.host and isinstance(action, Change) and action.kind in ('join', 'start'):
+            async with self.host._catalog_lock:
+                return await self._access(app, room, user, action)
+        return await self._access(app, room, user, action)
+
+    async def _access(self, app, room, user, action):
         if not self.pool:
             async with self.lock:
                 members = await app.rooms.members(room)
@@ -46,13 +95,14 @@ class Tables:
                 for p in list(table.seats):
                     if not p.bot and p.user not in members:
                         table.remove(p.user)
+                await self._check_seats(room, user, table, action)
                 await table.apply(room, user, action)
                 if table.seats:
                     self.memory[room] = table
                 else:
                     self.memory.pop(room, None)
                     table.version = ''
-                return table.project(user)
+                return await self._view(room, user, table)
 
         async with self.pool.connection() as conn, conn.transaction():
             uid = internal_id(user)
@@ -82,6 +132,7 @@ class Tables:
                     if not p.bot and p.user not in active:
                         table.remove(p.user)
             if action:
+                await self._check_seats(room, user, table, action, conn)
                 await table.apply(room, user, action, conn)
                 if table.seats:
                     await conn.execute('''INSERT INTO hatterika_tables(room_id,state) VALUES(%s,%s)
@@ -90,7 +141,7 @@ class Tables:
                 else:
                     await conn.execute('DELETE FROM hatterika_tables WHERE room_id=%s', (room,))
                     table.version = ''
-            return table.project(user, hidden)
+            return await self._view(room, user, table, hidden, conn)
 
 
 async def project(request, response, room, user, change=None):

@@ -74,7 +74,7 @@ def score_items(player, maal, rules):
                 if use_declarations else
                 sum(count == 3 for face, count in faces.items() if face is not None)
                 if rules.tunnela_scope == "hand" else 0)
-    if tunnelas:
+    if tunnelas and rules.tunnela_bonus:
         ids = (tuple(i for m in bonus_melds if m.meld_type is MeldType.TUNNELA for i in m.card_ids)
                if rules.initial_tunnela_declaration or rules.tunnela_scope == "shown" else
                tuple(i for face, cards in by_face.items() if face is not None and len(cards) == 3 for i in cards))

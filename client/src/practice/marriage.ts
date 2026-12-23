@@ -351,7 +351,11 @@ export function marriageView(s: Marriage, revision: number): Partial<RoomSnapsho
 // Same point tables and disjoint Marriage grouping as marriage/scoring.py.
 export function marriageScores(s: Marriage) {
   const c = s.config,
-    simple = c.scoring === 'simple',
+    house = c.scoring === 'house',
+    tip = house ? [0, 3, 8, 15] : [0, 3, 6, 9],
+    other = house ? [0, 2, 5, 10] : [0, 2, 4, 6],
+    man = c.scoring === 'standard' ? [0, 1, 2, 3] : other,
+    marriage = house ? [0, 10, 25, 50] : [0, 10, 20, 30],
     winner = s.winners?.[0];
   if (winner === undefined) return [];
   const faces = maal(s, { ...s.seats[winner], seen: true });
@@ -360,19 +364,17 @@ export function marriageScores(s: Marriage) {
     const count = (face: { rank: number; suit: string }) =>
       p.hand.filter((card) => card.rank === face.rank && card.suit === face.suit).length;
     const [t, j, k] = faces ? [count(faces.tiplu), count(faces.jhiplu), count(faces.poplu)] : [0, 0, 0];
-    const tip = simple ? [0, 3, 6, 9] : [0, 3, 8, 15],
-      other = simple ? [0, 2, 4, 6] : [0, 2, 5, 10];
     let best = tip[t] + other[j] + other[k];
-    if (!simple)
+    if (c.scoring !== 'simple')
       for (let n = 1; n <= Math.min(t, j, k); n++)
-        best = Math.max(best, [0, 10, 25, 50][n] + tip[t - n] + other[j - n] + other[k - n]);
+        best = Math.max(best, marriage[n] + tip[t - n] + other[j - n] + other[k - n]);
     const alt: Record<string, string> = { H: 'D', D: 'H', S: 'C', C: 'S' };
     const alter = faces ? count({ rank: faces.tiplu.rank, suit: alt[faces.tiplu.suit] }) : 0;
     const groups = c.declarations ? p.declared ?? [] : p.shown;
     return (
       best +
       alter +
-      other[p.hand.filter((card) => card.card_type === 'man').length] +
+      man[p.hand.filter((card) => card.card_type === 'man').length] +
       groups.filter((g) => g.meld_type === 'tunnela').length * c.tunnelaBonus
     );
   });

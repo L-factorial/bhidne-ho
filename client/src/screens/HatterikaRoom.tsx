@@ -1,12 +1,14 @@
+import { useHandDrawer } from '../multiplayer/handDrawer';
 import { useLayoutEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { FittedGameTable } from '../components/FittedGameTable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GameModalRoot, GameModalContent } from '../components/GameModal';
 import { AppText as Text } from '../components/AppText';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { RulesSheet } from '../components/GameRules';
-import { RoomSheet } from '../components/RoomSheet';
+import { ExitDialog, TableExitIcons } from '../components/TableExitActions';
 import { ActivityLine } from '../components/ActivityLine';
 import { fonts, ThemeContext, useTheme } from '../theme';
 import { useTableTheme } from '../TableThemeProvider';
@@ -19,44 +21,16 @@ import { useGame } from '../hatterika/table';
 import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
 
 type Props = { room: Room; session: Session };
-export function HatterikaRoom({ room, session }: Props) {
-  useUiLanguage();
-  const [open, setOpen] = useState(false);
-  const { colors: c } = useTheme(),
-    { theme } = useTableTheme();
-  const close = () => setOpen(false);
+export function HatterikaRoom({ room, session, open, close }: Props & { open: boolean; close: () => void }) {
+  const { theme } = useTableTheme();
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        testID="hatterika-open"
-        onPress={() => setOpen(true)}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          backgroundColor: c.surface,
-          borderRadius: 12,
-          padding: 12,
-          gap: 10,
-          borderWidth: 1,
-          borderColor: c.borderSubtle,
-        }}
-      >
-        <Ionicons name="albums-outline" size={24} color={c.accent} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: c.text, fontFamily: fonts.medium }}>{ui('hatterika.title')}</Text>
-          <Text style={{ color: c.textMuted, fontSize: 12 }}>{ui('hatterika.seats')}</Text>
-        </View>
-        <Ionicons name="chevron-forward" color={c.text} size={18} />
-      </Pressable>
-      <GameModalRoot visible={open} onRequestClose={close}>
-        {open && (
-          <ThemeContext.Provider value={theme}>
-            <Game session={session} room={room} close={close} />
-          </ThemeContext.Provider>
-        )}
-      </GameModalRoot>
-    </>
+    <GameModalRoot visible={open} onRequestClose={close}>
+      {open && (
+        <ThemeContext.Provider value={theme}>
+          <Game session={session} room={room} close={close} />
+        </ThemeContext.Provider>
+      )}
+    </GameModalRoot>
   );
 }
 
@@ -99,6 +73,7 @@ export function HatterikaGame({
   const { colors: c } = useTheme(),
     insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<'game' | 'table' | 'end' | 'leave' | 'rules'>();
+  const tray = useHandDrawer(false);
   const playback = useRoundPlayback(t);
   const playing = !!playback;
   useLayoutEffect(() => {
@@ -182,12 +157,19 @@ export function HatterikaGame({
           ]}
         />
       )}
-      {error && (
+      {error && !t?.seated_elsewhere && (
         <Text accessibilityRole="alert" style={{ color: c.danger, textAlign: 'center' }}>
-          {mode === 'public' ? error : ui(error === 'refresh' ? 'hatterika.refresh' : 'hatterika.changed')}
+          {mode === 'public' ? error : ui(error === 'occupied' ? 'feedback.leave_first'
+            : error === 'other_seated' ? 'feedback.player_seated'
+            : error === 'refresh' ? 'hatterika.refresh' : 'hatterika.changed')}
         </Text>
       )}
-      {!t ? (
+      {t?.seated_elsewhere ? (
+        <View style={{ padding: 16, gap: 16 }}>
+          <Text accessibilityRole="alert" style={{ color: c.warning }}>{ui('feedback.leave_first')}</Text>
+          <Button label={ui('common.back_to_room')} onPress={close} />
+        </View>
+      ) : !t ? (
         <ActivityLine />
       ) : (
         <>
@@ -225,15 +207,16 @@ export function HatterikaGame({
             </View>
           )}
           <View style={{ flex: 1, minHeight: 0 }}>
-            <ScrollView
-              contentContainerStyle={{ flexGrow: 1, paddingBottom: active && t.seated && !reveal ? 72 : 0 }}
-            >
-              <View style={{ minHeight: 440, flex: 1 }}>
+            <View style={{ flex: 1, minHeight: 0, marginBottom: active && t.seated && !reveal ? 72 : 0 }}>
+              <FittedGameTable testID="hatterika-play-viewport">
                 <Board table={t} me={me} reveal={reveal} playback={playback} />
-              </View>
-            </ScrollView>
+              </FittedGameTable>
+              {mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
+                end={t.host && active ? () => setSheet('end') : undefined} />
+                : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />}
+            </View>
             {active && t.seated && !reveal && (
-              <Hand key={key} me={me} table={t} busy={busy} submit={(card) => void send('bid', card)} />
+              <Hand key={key} open={tray.open} onToggle={tray.toggle} me={me} table={t} busy={busy} submit={(card) => void send('bid', card)} />
             )}
           </View>
           {t.finished && !playing && (
@@ -285,26 +268,18 @@ export function HatterikaGame({
           {(sheet === 'game' || sheet === 'table') && (
             <Summary table={t} me={me} totals={sheet === 'table'} close={dismiss} />
           )}
-          {(sheet === 'leave' || sheet === 'end') && (
-            <RoomSheet
-              visible
-              title={ui(sheet === 'end' ? 'hatterika.end' : 'hatterika.leave')}
-              onClose={dismiss}
-            >
-              {active && <Text style={{ color: c.text }}>{ui('hatterika.abandon')}</Text>}
-              <Button
-                primary
-                disabled={busy}
-                label={ui(sheet === 'end' ? 'hatterika.end' : 'hatterika.leave')}
-                onPress={async () => {
-                  if (await send(sheet)) {
-                    dismiss();
-                    if (sheet === 'leave') close();
-                  }
-                }}
-              />
-              <Button label={ui('common.cancel')} onPress={dismiss} />
-            </RoomSheet>
+          {mode === 'room' && t.seated && (sheet === 'leave' || (sheet === 'end' && active && t.host)) && (
+            <ExitDialog busy={busy} onClose={dismiss}
+              title={ui(sheet === 'end' ? 'rooms.end_this_game' : 'hatterika.leave')}
+              detail={ui(active ? 'hatterika.abandon' : 'rooms.leave_detail')}
+              confirm={sheet === 'end' ? ui('common.action_everyone', { action: ui('hatterika.end') }) : ui('hatterika.leave')}
+              onConfirm={async () => {
+                if (await send(sheet)) {
+                  dismiss();
+                  if (sheet === 'leave') close();
+                }
+              }}
+            />
           )}
         </>
       )}

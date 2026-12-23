@@ -89,7 +89,7 @@ export default {
   "not_your_turn": "Please wait for your turn.",
   "credentials_incorrect": "The username, email, or password is incorrect. Please check and try again.",
   "name_taken": "That username is already in use. Please choose another.",
-  "leave_first": "Leave your current table before joining another one.",
+  "leave_first": "Leave your current table or end the game before joining another one.",
   "chat_paused": "Chat is paused for this table right now.",
   "generic_failure": "Something went wrong. Please check the latest screen before trying again.",
 

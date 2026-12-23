@@ -16,8 +16,8 @@ export function useLiveWinOpacity(active: boolean) {
     opacity.setValue(1);
     if (!active || reduced) return;
     const pulse = Animated.loop(Animated.sequence([
-      Animated.timing(opacity, {toValue: .55, duration: 900, useNativeDriver: true}),
-      Animated.timing(opacity, {toValue: 1, duration: 900, useNativeDriver: true}),
+      Animated.timing(opacity, {toValue: .4, duration: 550, useNativeDriver: true}),
+      Animated.timing(opacity, {toValue: 1, duration: 550, useNativeDriver: true}),
     ]));
     pulse.start();
     return () => { pulse.stop(); opacity.setValue(1); };

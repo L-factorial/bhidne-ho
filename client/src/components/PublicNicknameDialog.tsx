@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {Pressable} from 'react-native';
 import {ui} from '../i18n/copy';
 import {gameLabel} from '../i18n/display';
+import {publicRequestId, type JoinFailure} from '../multiplayer/usePublicPlay';
 import type {PublicGame} from '../multiplayer/publicGames';
 import {fonts, radii, useTheme} from '../theme';
 import {AppText as Text} from './AppText';
@@ -20,16 +21,19 @@ function suggestNickname(previous = '') {
 
 export function PublicNicknameDialog({game, busy, onJoin, onClose}: {
   game: PublicGame; busy: boolean; onClose: () => void;
-  onJoin: (nickname:string) => Promise<'invalid'|'failed'|undefined>;
+  onJoin: (nickname:string, id:string) => Promise<JoinFailure|undefined>;
 }) {
   const {colors:c} = useTheme();
   const [nickname, setNickname] = useState(() => suggestNickname());
-  const [failure, setFailure] = useState<'invalid'|'failed'>();
+  const [failure, setFailure] = useState<JoinFailure>();
+  const [requestId, setRequestId] = useState(publicRequestId);
   const name = nickname.trim();
   const disabled = busy || name.length < 2;
-  const change = (value:string) => {setNickname(value); setFailure(undefined);};
+  const change = (value:string) => {setNickname(value); setFailure(undefined); setRequestId(publicRequestId());};
   const submit = async () => {
-    if (!disabled) setFailure(await onJoin(name));
+    if (disabled) return;
+    setFailure(undefined);
+    setFailure(await onJoin(name, requestId));
   };
   return <RoomSheet visible testID="public-nickname" presentation="dialog" title={ui('rooms.public_nickname')}
     closeLabel={ui('common.cancel')} onClose={() => {if (!busy) onClose();}}>
@@ -44,7 +48,7 @@ export function PublicNicknameDialog({game, busy, onJoin, onClose}: {
     </Pressable>
     <Text style={{color:c.textMuted}}>{ui('rooms.public_nickname_private')}</Text>
     {!!failure && <Text accessibilityRole="alert" style={{color:c.danger}}>
-      {ui(failure==='invalid' ? 'rooms.public_nickname_invalid' : 'rooms.public_rejected')}
+      {ui(failure)}
     </Text>}
     <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
       style={({pressed})=>({minHeight:48,padding:12,justifyContent:'center',borderRadius:radii.medium,

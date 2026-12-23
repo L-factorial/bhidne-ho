@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { botSchedule, lobby, lockBot, practiceMove } from '../src/practice/hatterika.ts';
+import { botSchedule, lobby, lockBot, practiceMove, practiceView, restorePractice } from '../src/practice/hatterika.ts';
 
 function playRound(state, card) {
   const ready = botSchedule(state.table).reduce((s, { seat }) => lockBot(s, seat), state);
@@ -76,4 +76,31 @@ test('Practice carries all clashes, combines signs and drops the last unresolved
   assert.equal(state.table.rounds.at(-1).value, 40);
   assert.equal(state.table.carry, 0);
   assert.ok(state.table.players.every((p) => p.winner && p.points === 0));
+});
+
+test('Hatterika uses the shared practice roster across seat changes, saves and rematches', () => {
+  const view = state => practiceView(state, 'Me').players.slice(1).map(({ name, avatar }) => ({ name, avatar }));
+  let state = lobby(5);
+  const seats = view(state);
+  assert.equal(new Set(seats.map(p => p.name)).size, 4);
+  assert.deepEqual(seats, state.roster);
+  state = practiceMove(state, 'remove_bot');
+  assert.deepEqual(view(state), seats.slice(0, 3));
+  state = practiceMove(practiceMove(state, 'bot'), 'start');
+  for (const card of state.table.hand) state = playRound(state, card);
+  const saved = restorePractice(JSON.parse(JSON.stringify(state)));
+  assert.deepEqual(view(saved), seats);
+  assert.deepEqual(view(practiceMove(saved, 'start')), seats);
+  const profile = practiceView(saved, ' ' + seats[0].name.toUpperCase(), seats[1].avatar);
+  assert.notEqual(profile.players[1].name, seats[0].name);
+  assert.equal(new Set(profile.players.map(p => p.avatar)).size, 5);
+});
+
+test('older Hatterika saves get the shared fallback names without changing pending bids', () => {
+  const state = practiceMove(practiceMove(lobby(), 'start'), 'bid', 7);
+  delete state.roster;
+  const restored = restorePractice(state);
+  assert.deepEqual(practiceView(restored, 'Me').players.map(p => p.name), ['Me', 'Maya', 'Aakash', 'Tara']);
+  assert.deepEqual(restored.table, state.table);
+  assert.deepEqual(restored.bots, state.bots);
 });

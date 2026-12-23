@@ -145,7 +145,7 @@ async def execute_tick(claim, checkpoints, fence, *, max_events=512, round_summa
         # Do not offer a seat whose acceptance could never acquire a reservation.
         available = []
         for user in candidates:
-            occupied = await (await claim.connection.execute('SELECT 1 FROM active_table_players WHERE user_id=%s', (user_uuid(user),))).fetchone()
+            occupied = await (await claim.connection.execute('SELECT 1 WHERE game_seat_conflict(%s)', (user_uuid(user),))).fetchone()
             if occupied is None:
                 available.append(user)
         events, changed = policy.tick(host, game, now, connections=observed, candidates=available)

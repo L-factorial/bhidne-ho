@@ -1,3 +1,4 @@
+import { useHandDrawer } from '../multiplayer/handDrawer';
 import {FlushPlayerStats} from '../components/FlushPlayerStats';
 import {flushPlayerNet} from '../multiplayer/flushTable';
 import {gameControlStyle,gameControlText} from '../gameControls';
@@ -30,7 +31,8 @@ import { EndedTableNotice } from '../components/EndedTableNotice';
 import { FlushMenu } from '../components/FlushMenu';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { flushDecision } from '../multiplayer/flushDecision';
-import { type ReactNode, useEffect, useState } from 'react';
+import { flushCardId, flushReview, type FlushReview } from '../multiplayer/flushReview';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import { visualStates, radii, fonts, useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import type { RoomSnapshot } from './LiveGameTable';
@@ -56,7 +58,8 @@ const labels = {
   trial_bonus: 'Trial bonus (Salami)', ace_trial_bonus: 'Ace trial (Salami)',
 } as const;
 
-export function FlushTable({ snapshot, busy, error: requestError, connectionReady, onSave, onStart, onLock, onAction, onBack, onNewGame, endControl, lobbyControl, social, onFormationBlocked, tableControl }: {
+export function FlushTable({ onResultClose, snapshot, busy, error: requestError, connectionReady, onSave, onStart, onLock, onAction, onBack, onNewGame, endControl, lobbyControl, social, onFormationBlocked, tableControl }: {
+  onResultClose?: () => void;
   connectionReady: boolean;
   tableControl?: ReactNode;
   onLock: () => void;
@@ -79,9 +82,9 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
   const act = onAction;
   const settings = snapshot.flush_settings!;
   const [foldFrom,setFoldFrom]=useState<'table'|'show'|null>(null);
-  const [handOpen, setHandOpen] = useState(true);
   const [cardsShown, setCardsShown] = useState(false);
   const stats = useGameStats(snapshot.match_id, snapshot.your_player_id);
+  const { open: handOpen, toggle: toggleHand } = useHandDrawer(true, stats);
   const [rulesExplanationOpen, setRulesExplanationOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesTab, setRulesTab] = useState<RulesTab>('rules');
@@ -137,11 +140,31 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
     {(snapshot.players?.length || 0) < (snapshot.table?.min_players || 2) && <Text pointerEvents="none" style={{ color: colors.textMuted, textAlign: 'center', fontSize: 11 }}>{ui("rooms.waiting_for_more_players", { "count": (snapshot.table?.min_players || 2) - (snapshot.players?.length || 0) })}</Text>}
     {formationDisabled && (snapshot.players?.length || 0) >= (snapshot.table?.min_players || 2) && <Text pointerEvents="none" style={{ color: colors.textMuted, textAlign: 'center', fontSize: 11 }}>{dirty || stale ? ui("common.save_or_reload_rule_changes_first") : snapshot.rule_proposal?.status === 'PENDING' ? ui("rooms.waiting_for_rule_approval") : ui("rooms.waiting_for_eligible_players")}</Text>}
   </View> : null;
-  const [finalShowOpen, setFinalShowOpen] = useState(false);
+  const observed = useRef<{match?: string; firstRound: number} | null>(null);
+  const [review, setReview] = useState<FlushReview>();
+  const [dismissed, setDismissed] = useState<string>();
   const [roundResultTab,setRoundResultTab] = useState<'hands'|'results'>('hands');
-  const finalStage = ended ? null : pub?.pending_show ? 'pending' : pub?.settlement ? 'result' : null;
-  useEffect(() => { setFinalShowOpen(finalStage !== null); }, [snapshot.match_id, pub?.round_number, finalStage]);
-  useEffect(() => { if(finalShowOpen)setRoundResultTab('hands'); }, [finalShowOpen,snapshot.match_id,pub?.round_number,finalStage]);
+  useLayoutEffect(() => {
+    const view = snapshot.flush;
+    if (!view) return;
+    const changed = !observed.current || observed.current.match !== snapshot.match_id;
+    if (changed) observed.current = { match: snapshot.match_id, firstRound: view.public.round_number };
+    const firstRound = observed.current!.firstRound;
+    setReview(previous => flushReview(view, firstRound, changed ? undefined : previous));
+  }, [snapshot.match_id, pub?.round_number, !!pub?.settlement]);
+  const pending = !ended && !pub?.settlement && pub?.pending_show;
+  const finalStage = pending ? 'pending' : review ? 'result' : null;
+  const showKey = `${snapshot.match_id}:${pending ? pub?.round_number : review?.round}:${finalStage}`;
+  const finalShowOpen = !!finalStage && dismissed !== showKey;
+  const netChanges = pub?.round_results.find(row => row.round_number === review?.round)?.net_changes;
+  function setFinalShowOpen(open: boolean) {
+    setDismissed(open ? undefined : showKey);
+  }
+  function closeFinalShow() {
+    setFinalShowOpen(false);
+    if (finalStage === 'result') onResultClose?.();
+  }
+  useLayoutEffect(() => { if(finalShowOpen)setRoundResultTab('hands'); }, [finalShowOpen, showKey]);
   const comparison = mine?.side_show;
   const preparing = pub?.status === 'awaiting_deal' || pub?.status === 'awaiting_cut';
   const decision = flushDecision(snapshot.flush, snapshot.status === 'playing');
@@ -155,8 +178,7 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
   const [acknowledged, setAcknowledged] = useState(() => { try { return Number(globalThis.sessionStorage?.getItem(ackKey) || 0); } catch { return 0; } });
   const [flippedAll, setFlippedAll] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
-  useEffect(()=>{if(!stats.open&&myTurn&&pub?.pending_side_show)setHandOpen(true);},[myTurn,pub?.pending_side_show?.revision,pub?.pending_side_show?.accepted]);
-  const comparisonOpen = !stats.open && !ended && !!comparison && comparison.revision > acknowledged;
+  const comparisonOpen = !finalShowOpen && !stats.open && !ended && !!comparison && comparison.revision > acknowledged;
   useEffect(() => { setFlippedAll(false); setResultOpen(false); }, [comparison?.revision]);
   useEffect(() => { if (!flippedAll) return; const timer = setTimeout(() => setResultOpen(true), 400); return () => clearTimeout(timer); }, [flippedAll]);
   function acknowledge() {
@@ -219,7 +241,7 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
     <ActivityLine active={requestActive || !liveEffects.ready} />
     <View style={s.mainColumn} testID="flush-main-column">
       <View style={{ flex: 1, minHeight: 0, paddingBottom: snapshot.your_player_id && !ended ? collapsedHandHeight + 12 : 0 }}>
-      <GameStats snapshot={snapshot} open={stats.open} onOpen={() => { setHandOpen(false); stats.show(); }} onClose={stats.close}>
+      <GameStats snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}>
       <FittedGameTable testID="flush-play-viewport" onSize={(_,height)=>setArenaHeight(Math.max(1,height))}>
         <FlushArena key={`${snapshot.match_id}:${pub?.round_number || 0}`} snapshot={snapshot}
           centerControl={ended ? endedNotice : centerControl || preparationControl || (!snapshot.table && snapshot.status === 'waiting'
@@ -231,13 +253,13 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
       {pub && <View pointerEvents="none" style={s.notice}><FlushFoldNotice key={`folds:${snapshot.match_id}`} snapshot={snapshot} /></View>}
       </GameStats>
       </View>
-      <View ref={socialAnchor.ref} onLayout={event => { socialAnchor.onLayout(); }} style={[s.handDock, !!mine && (!handOpen || stats.open) && {paddingTop:15,paddingBottom:15,gap:0}, !!snapshot.your_player_id && !ended && s.handOverlay]} testID="flush-hand-dock">
+      <View ref={socialAnchor.ref} onLayout={event => { socialAnchor.onLayout(); }} style={[s.handDock, !!mine && !handOpen && {paddingTop:15,paddingBottom:15,gap:0}, !!snapshot.your_player_id && !ended && s.handOverlay]} testID="flush-hand-dock">
         {!mine && !ended && !!snapshot.your_player_id && <WaitingHandArea />}
-        {!!mine && <View style={{alignSelf:'stretch',flexShrink:0}} onLayout={event => setCollapsedHandHeight(event.nativeEvent.layout.height + (handOpen && !stats.open ? 12 : 30))}>
-          <HandAreaBar idleLabel={!myTurn && !ended && !pub?.settlement && pub?.current_player_id ? ui("common.player_s_turn", {player:name(pub.current_player_id)}) : undefined} compactLabel={handCue?.detail === "common.attention_bet" ? ui("common.attention_turn") : undefined} cue={handCue} open={handOpen && !stats.open} onToggle={() => { stats.close(); setHandOpen(value=>!value); }} attention={myTurn && connectionReady && !ended}
+        {!!mine && <View style={{alignSelf:'stretch',flexShrink:0}} onLayout={event => setCollapsedHandHeight(event.nativeEvent.layout.height + (handOpen ? 12 : 30))}>
+          <HandAreaBar idleLabel={!myTurn && !ended && !pub?.settlement && pub?.current_player_id ? ui("common.player_s_turn", {player:name(pub.current_player_id)}) : undefined} compactLabel={handCue?.detail === "common.attention_bet" ? ui("common.attention_turn") : undefined} cue={handCue} open={handOpen} onToggle={toggleHand} attention={myTurn && connectionReady && !ended}
             instruction={ui("common.your_turn_action", { "action": turnText })}/>
         </View>}
-        <ScrollView testID="flush-hand-content" nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{display:!snapshot.your_player_id || !!mine && handOpen && !stats.open?'flex':'none',minHeight:0,flexShrink:1,alignSelf:'stretch'}} contentContainerStyle={{alignItems:'center',gap:6}} accessibilityElementsHidden={!!mine&&(!handOpen||stats.open)} importantForAccessibility={mine&&(!handOpen||stats.open)?'no-hide-descendants':'auto'}>
+        <ScrollView testID="flush-hand-content" nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{display:!snapshot.your_player_id || !!mine && handOpen?'flex':'none',minHeight:0,flexShrink:1,alignSelf:'stretch'}} contentContainerStyle={{alignItems:'center',gap:6}} accessibilityElementsHidden={!!mine&&!handOpen} importantForAccessibility={mine&&!handOpen?'no-hide-descendants':'auto'}>
         {!ended && mine && !preparing && !pub?.settlement && <View testID="flush-hand-visibility" style={s.handVisibility}>{ownPlayer&&<FlushPlayerStats detailed id="hand" net={flushPlayerNet(pub?.round_results||[],ownPlayer.player_id,ownPlayer.total_contribution,false)} bet={ownPlayer.total_contribution}/>}<Text style={s.handVisibilityText}>{visibility}</Text></View>}
         {!ended && mine && !preparing && !pub?.settlement && <View style={s.cards} testID="flush-own-cards">
           <View style={s.scaledCards}><FlushCards tapToToggle shown={cardsShown} onShownChange={setCardsShown} key={pub?.round_number} cards={mine.cards} /></View>
@@ -245,7 +267,7 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
         <Text style={s.status}>{turnText}</Text>
         {!!(localError || error) && <Text activity accessibilityRole="alert" style={s.error}>{uiLabel(localError || error, 'feedback')}</Text>}
         <View style={s.actions} testID="flush-actions">
-          {finalStage && button(finalStage === 'pending' ? ui("flush.view_final_show") : ui("flush.view_round_result"), () => setFinalShowOpen(true))}
+          {(pub?.pending_show || pub?.settlement) && button(finalStage === 'pending' ? ui("flush.view_final_show") : ui("flush.view_round_result"), () => setFinalShowOpen(true))}
           {!comparisonOpen && <>
             {available("bet") && <>
               {button(ui("flush.bet_minimum_points_points", { "points": mine!.actions.required_bet }), () => act('BET', { amount: mine!.actions.required_bet }), !can("bet"), true, false,
@@ -253,7 +275,7 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
               {canDouble && button(ui("flush.bet_double_points_points", { "points": doubleBet }), () => act('BET', { amount: doubleBet }), !canDouble || !can("bet"), false, false,
                 ui('flush.bet_short', { kind: ui('flush.double'), points: doubleBet }))}
             </>}
-            {!ended && !pub?.settlement && available('see_cards') && button(ui("flush.see_cards"), () => { setHandOpen(true); act('SEE_CARDS'); }, !can('see_cards'))}
+            {!ended && !pub?.settlement && available('see_cards') && button(ui("flush.see_cards"), () => act('SEE_CARDS'), !can('see_cards'))}
             {!ended && !pub?.settlement && ownPlayer?.visibility === 'seen' && mine?.cards.length === 3 && button(ui(cardsShown ? 'common.hide_cards' : 'flush.see_cards'), () => setCardsShown(value => !value))}
             {available("show") && button(ui("flush.show_points_points", { "points": mine!.actions.show_cost }), () => act('SHOW'), !can("show"), true)}
             {available('request_side_show') && button(ui("flush.request_side_show_button"), () => act('REQUEST_SIDE_SHOW'), !can('request_side_show'))}
@@ -291,37 +313,51 @@ export function FlushTable({ snapshot, busy, error: requestError, connectionRead
       <SettingsTabs selected={rulesTab} onSelect={setRulesTab} tabs={[{id:'rules',label:ui('common.custom_rules')},{id:'bets',label:ui('common.bet_values')}]} /><FormScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:20,gap:12}}>{rulesContent}</FormScrollView>
     </RoomSheet>
     {/* Automatic results wait for chat; a second modal would trap focus behind it. */}
-    <Modal transparent visible={finalShowOpen && foldFrom===null && finalStage !== null && !chatOpen && !stats.open} animationType={Platform.OS === 'web' ? 'none' : 'fade'} onRequestClose={() => setFinalShowOpen(false)}>
+    <Modal transparent visible={finalShowOpen && (foldFrom===null || !activeGame) && !chatOpen && !stats.open} animationType={Platform.OS === 'web' ? 'none' : 'fade'} onRequestClose={closeFinalShow}>
       <View style={s.backdrop}><View style={s.modal} accessibilityViewIsModal testID="flush-show-overlay">
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text accessibilityRole="header" style={s.title}>{finalStage === 'pending' ? ui("flush.final_show") : ui("flush.round_result")}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={ui("common.close_final_show")} onPress={() => setFinalShowOpen(false)}
+          <Pressable accessibilityRole="button" accessibilityLabel={ui("common.close_final_show")} onPress={closeFinalShow}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={[s.text, { fontSize: 26 }]}>×</Text></Pressable>
         </View>
+        {finalStage === 'result' && review && <Text testID="flush-result-winner" accessibilityLiveRegion="polite"
+          style={{color:colors.gain,fontFamily:fonts.medium,fontSize:18,textAlign:'center'}}>
+          {ui('marriage.winner_player', {player: review.winners.map(name).join(', ')})}
+        </Text>}
         {finalStage==='result' && <SettingsTabs selected={roundResultTab} onSelect={setRoundResultTab} tabs={[
           {id:'hands',label:ui('flush.shown_hands')},{id:'results',label:ui('flush.results')},
         ]} />}
         <ScrollView key={finalStage==='result'?roundResultTab:'pending'} style={{minHeight:0,flexShrink:1}} contentContainerStyle={{ gap: 12 }}>
-      {pub?.pending_show && <View style={s.panel} testID="flush-final-show">
+      {finalStage === 'pending' && pub?.pending_show && <View style={s.panel} testID="flush-final-show">
         <Text style={s.title}>{ui("flush.player_shows", { "player": name(pub.pending_show.requester_id) })}</Text>
         {pub.revealed_hands.map(hand => <FlushCards autoReveal key={`${pub.round_number}:${hand.player_id}`} label={ui("flush.player_shown_card", { "player": name(hand.player_id) })}
-          cards={hand.cards.map(c => `${({11:'J',12:'Q',13:'K',14:'A'} as Record<number,string>)[c.rank] || c.rank}${c.suit}`)} />)}
+          cards={hand.cards.map(flushCardId)} />)}
         <Text style={s.text}>{ui("flush.player_can_fold_or_reveal_their_cards", { "player": name(pub.pending_show.target_id) })}</Text>
         {can('reveal_cards') && <View style={s.row}>{button(ui("common.reveal_cards"), () => act('REVEAL_CARDS'), busy, true)}{button(ui("flush.fold"), () => {setFinalShowOpen(false);setFoldFrom('show');}, busy, false, true)}</View>}
       </View>}
-      {pub?.settlement && <View style={s.panel} testID="flush-round-result">{roundResultTab==='results' && <View testID="flush-result-summary"><RoundResultsTable compact subtitle={ui("marriage.winner_player", { "player": pub.settlement.winner_ids.map(name).join(', ') })} columns={['Payout', ui('flush.salami'), 'Net']} rows={(pub.round_results.find(r => r.round_number === pub.round_number)?.net_changes || pub.settlement.payouts).map(p => {
-          const net = pub.round_results.find(r => r.round_number === pub.round_number)?.net_changes.find(row => row.player_id === p.player_id)?.amount;
-          const payout = pub.settlement!.payouts.find(row => row.player_id === p.player_id)?.amount || 0;
-          const salami = pub.settlement!.salami_transfers?.find(row => row.player_id === p.player_id)?.amount || 0;
-          return { id: p.player_id, name: name(p.player_id), avatarUrl: snapshot.players?.find(player => String(player.player_id) === p.player_id)?.avatar_url,
-            own: p.player_id === String(snapshot.your_player_id), winner: pub.settlement!.winner_ids.includes(p.player_id),
-            values: [{ text: String(payout) }, { text: `${salami > 0 ? '+' : ''}${salami}`, amount: salami }, { text: net === undefined ? '—' : `${net > 0 ? '+' : ''}${net}`, amount: net }] };
-        })} /></View>}
-        {roundResultTab==='hands' && <View testID="flush-shown-hands" style={{gap:12}}>
-        {pub.settlement.shown_hands.length===0 && <Text style={s.text}>{ui('flush.no_shown_hands')}</Text>}
-        {pub.settlement.shown_hands.map(p => <View key={p.player_id}><Text style={s.text}>{ui("flush.player_s_shown_hand", { "player": name(p.player_id) })}{pub.settlement!.winner_ids.includes(p.player_id)?` · ${ui("marriage.winner")}`:''}</Text><FlushCards autoReveal key={`${pub.round_number}:${p.player_id}`} label={ui("common.player_card", {player: name(p.player_id)})} cards={p.cards.map(c => `${({11:'J',12:'Q',13:'K',14:'A'} as Record<number,string>)[c.rank] || c.rank}${c.suit}`)} /></View>)}
+      {finalStage === 'result' && review && <View style={s.panel} testID="flush-round-result">
+        {roundResultTab==='results' && <View testID="flush-result-summary">
+          <RoundResultsTable compact columns={review.settlement ? ['Payout', ui('flush.salami'), 'Net'] : ['Net']}
+            rows={(netChanges ?? review.settlement?.payouts ?? []).map(p => {
+              const net = netChanges?.find(row => row.player_id === p.player_id)?.amount;
+              const payout = review.settlement?.payouts.find(row => row.player_id === p.player_id)?.amount || 0;
+              const salami = review.settlement?.salami_transfers?.find(row => row.player_id === p.player_id)?.amount || 0;
+              const values = review.settlement ? [{ text: String(payout) }, { text: `${salami > 0 ? '+' : ''}${salami}`, amount: salami }] : [];
+              return { id: p.player_id, name: name(p.player_id), avatarUrl: snapshot.players?.find(player => String(player.player_id) === p.player_id)?.avatar_url,
+                own: p.player_id === String(snapshot.your_player_id), winner: review.winners.includes(p.player_id),
+                values: [...values, { text: net === undefined ? '—' : `${net > 0 ? '+' : ''}${net}`, amount: net }] };
+            })} />
         </View>}
-        <Text style={s.text}>{ui("rooms.next_deal_help")}</Text>
+        {roundResultTab==='hands' && <View testID="flush-shown-hands" style={{gap:12}}>
+          {!review.hands.length && <Text style={s.text}>{ui('flush.no_shown_hands')}</Text>}
+          {[...review.hands].sort((a,b) =>
+            Number(review.winners.includes(b.player_id)) - Number(review.winners.includes(a.player_id))
+          ).map(p => <View key={p.player_id}>
+            <Text style={s.text}>{snapshot.practice ? name(p.player_id) : ui("flush.player_s_shown_hand", { player: name(p.player_id) })}{review.winners.includes(p.player_id) ? ` · ${ui("marriage.winner")}` : ''}</Text>
+            <FlushCards autoReveal key={`${review.round}:${p.player_id}`} label={ui("common.player_card", {player: name(p.player_id)})} cards={p.cards} />
+          </View>)}
+        </View>}
+        {!snapshot.practice && !ended && pub?.settlement && <Text style={s.text}>{ui("rooms.next_deal_help")}</Text>}
         </View>}
           {!!error && <Text activity accessibilityRole="alert" style={s.error}>{uiLabel(error, 'feedback')}</Text>}
         </ScrollView>

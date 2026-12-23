@@ -36,7 +36,7 @@ export function MarriagePlayers({ snapshot, onPoke, registerSeat, children }: { 
   const shown = shownPlayer && shownPlayer.match === (snapshot.match_id || '') ? pub.players.find(p => p.player_id === shownPlayer.id && p.has_seen_maal) : undefined;
   return <>
     <TableSeatLayout hideHint={snapshot.status==='finished'} game="marriage" fill testID="marriage-player-grid" players={pub.players.map(player => ({ ...player, id: player.player_id }))} viewerId={mine || ''}
-      renderSeat={p => <View style={styles.seat}><PlayerSeat playerId={Number(p.player_id)} name={playerName(snapshot, p.player_id)} mine={p.player_id === mine}
+      renderSeat={p => <View style={styles.seat}><PlayerSeat hideUnknownConnection playerId={Number(p.player_id)} name={playerName(snapshot, p.player_id)} mine={p.player_id === mine}
         active={snapshot.status === 'playing' && pub.current_player_id === p.player_id}
         status={p.folded ? ui('marriage.folded') : ui("common.count_cards", { count: p.hand_count })} connected={snapshot.players?.find(row => String(row.player_id) === p.player_id)?.connected}
         avatarUrl={snapshot.players?.find(row => String(row.player_id) === p.player_id)?.avatar_url}

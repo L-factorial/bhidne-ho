@@ -1,3 +1,4 @@
+import { CallBreakWinsBid } from './CallBreakWinsBid';
 import {useLiveWinOpacity} from '../multiplayer/useLiveWinOpacity';
 import {useTableAvatar} from './TableAvatar';
 import {PlayerAvatar} from './PlayerAvatar';
@@ -11,18 +12,18 @@ import { useEffect, useRef } from 'react';
 import {AccessibilityInfo, Animated, Pressable, View, type LayoutChangeEvent} from 'react-native';
 import { fonts, useTheme } from '../theme';
 
-export function PlayerSeat({ name, mine = false, active = false, connected = true, status, avatarUrl, compact = false, dealer = false,
+export function PlayerSeat({ name, mine = false, active = false, connected = true, hideUnknownConnection = false, status, avatarUrl, compact = false, dealer = false,
   onPress, testID, registerSeat, playerId, statusRows, onLayout, inlineStatus = false, bidStatus }: {
   onLayout?: (event: LayoutChangeEvent) => void;
   bidStatus?: {bid:number|null;wins:number;live:boolean};
   inlineStatus?: boolean; statusRows?: [string, string];
   playerId?: number;
-  name: string; mine?: boolean; active?: boolean; connected?: boolean | null; status?: string;
+  name: string; mine?: boolean; active?: boolean; connected?: boolean | null; hideUnknownConnection?: boolean; status?: string;
   avatarUrl?: string; compact?: boolean; dealer?: boolean; onPress?: () => void; testID?: string;
   registerSeat?: (node: View | null) => void;
 }) {
   useUiLanguage();
-  const presenceLabel = connected === false ? ui('rooms.offline') : connected === null ? ui('rooms.connection_unknown') : '';
+  const presenceLabel = connected === false ? ui('rooms.offline') : connected === null && !hideUnknownConnection ? ui('rooms.connection_unknown') : '';
   const social = useTableSocial();
   const avatar = useTableAvatar();
   const editAvatar = mine && !!avatar;
@@ -45,10 +46,8 @@ export function PlayerSeat({ name, mine = false, active = false, connected = tru
     return () => { mounted = false; scale.stopAnimation(); scale.setValue(1); };
   }, [active, scale]);
   const winOpacity = useLiveWinOpacity(!!bidStatus?.live);
-  const bidNumbers = bidStatus && <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center'}}>
-    <Text testID={`table-current-bid-${playerId}`} style={{color:colors.text,fontFamily:fonts.medium,fontSize:12}}>{bidStatus.bid ?? '—'} / </Text>
-    <Animated.View testID={`table-current-win-${playerId}`} style={{opacity:winOpacity}}><Text style={{color:colors.text,fontFamily:fonts.medium,fontSize:12}}>{bidStatus.wins}</Text></Animated.View>
-  </View>;
+  const bidNumbers = bidStatus && <CallBreakWinsBid table playerId={playerId}
+    wins={bidStatus.wins} bid={bidStatus.bid} opacity={winOpacity} />;
   const size = compact ? 28 : 44;
   return <Pressable accessibilityLiveRegion="polite" onLayout={onLayout} ref={node => { registerSeat?.(node); if (playerId !== undefined) social?.registerSeat(playerId, node); }} collapsable={false} testID={testID} accessibilityRole={press ? 'button' : undefined}
     onTouchStart={event => { if (target || editAvatar) event.stopPropagation(); }} onPointerDown={event => { if (target || editAvatar) event.stopPropagation(); }}

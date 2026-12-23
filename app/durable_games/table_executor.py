@@ -180,6 +180,7 @@ class TableLaneExecutor:
                         if request.command in ({'join-seat', 'join-queue', 'start', 'next-match', 'accept-live-seat', 'reclaim-seat'}) or user != claim.entry.actor_id:
                             detail = 'A player is already seated at another table.'
                             if user == claim.entry.actor_id:
+                                detail = 'Leave your current table before joining another one.'
                                 from .departure_context import occupied_context
                                 context = await occupied_context(claim.connection, self.inbox.pool, user, claim.target.table_id)
                             break
@@ -374,8 +375,7 @@ class TableLaneExecutor:
     @staticmethod
     async def _occupied(connection, actor, table_id):
         user = user_uuid(actor)
-        return await (await connection.execute('''SELECT 1 FROM active_table_players
-            WHERE user_id=%s AND table_id<>%s UNION ALL
+        return await (await connection.execute('''SELECT 1 WHERE game_seat_conflict(%s, %s) UNION ALL
             SELECT 1 FROM active_game_players p JOIN games g ON g.id=p.game_id
             WHERE p.user_id=%s AND g.table_id<>%s LIMIT 1''',
             (user, table_id, user, table_id))).fetchone()

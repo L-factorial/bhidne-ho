@@ -92,38 +92,41 @@ export function MarriageCardArea({ snapshot, canAct, onAction, onPoke, handAncho
   const legalSource = (source: string) => canAct && !!mine?.actions.kinds.includes('draw') && !!mine.actions.drawable_sources.includes(source);
   const maalKey = `${snapshot.match_id}:${mine?.player_id}:${privateMaal?.tiplu.rank}:${privateMaal?.tiplu.suit}`;
   const maalVisible = !!privateMaal && (maalFaceUp ?? (maalFace.key === maalKey && maalFace.visible));
-  const maalLabel = pub.maal_selected === false ? ui('marriage.maal_empty') : !privateMaal ? ui("common.hidden") : maalVisible ? ui("marriage.tap_to_hide_the_maal") : ui("marriage.tap_to_see_the_maal");
+  const maalLabel = !privateMaal ? ui("common.hidden") : maalVisible ? ui("marriage.tap_to_hide_the_maal") : ui("marriage.tap_to_see_the_maal");
   useEffect(() => { if (!privateMaal) setMaalFace({ key: '', visible: false }); }, [!!privateMaal]);
   const piles = <>
     {snapshot.status === 'finished' && onResult ? <Pressable accessibilityRole="button" accessibilityLabel={ui("marriage.game_result")} testID="marriage-game-result"
       onPress={onResult} style={styles.resultButton}><Text style={styles.resultText}>{ui("marriage.game_result")}</Text></Pressable> : <View testID="marriage-card-spots" style={styles.spots}>
-      <View style={styles.spot}>
-        <Pressable ref={discard} testID="marriage-discard-spot" accessibilityRole="button" accessibilityLabel={ui("marriage.take_discard")}
-          disabled={!legalSource('discard')} accessibilityState={{ disabled: !legalSource('discard') }}
-          onPress={() => onAction('DRAW_CARD', { source: 'discard' })} style={[styles.card, compact && {width:38,height:52}, legalSource('discard') && styles.legal]}>
-          {current?.kind !== 'CARD_DISCARDED' && (pub.top_discard ? <CompactCardFace rank={pub.top_discard.rank} suit={pub.top_discard.suit} joker={pub.top_discard.rank === null} /> : <Text style={styles.face}>—</Text>)}
-        </Pressable>
-        <Text style={styles.label}>{ui("marriage.last_discard")}</Text>
-        {!compact && legalSource('discard') && <ActionCue active style={styles.caption}>{ui("marriage.tap_draw")}</ActionCue>}
+      <View style={styles.drawRow}>
+        {(['discard', 'stock'] as const).map(source => {
+          const allowed = legalSource(source);
+          const deck = source === 'stock';
+          const deckLabel = ui('marriage.deck_count', { count: pub.stock_count });
+          return <Pressable key={source} testID={`marriage-${source}-spot`} accessibilityRole="button"
+            accessibilityLabel={deck ? ui('marriage.take_stock_count', { count: pub.stock_count }) : ui('marriage.take_discard')}
+            disabled={!allowed} accessibilityState={{ disabled: !allowed }}
+            onPress={() => onAction('DRAW_CARD', { source })} style={styles.spot}>
+            <View ref={deck ? stock : discard} collapsable={false}
+              style={[styles.card, compact && {width:38,height:52}, deck && styles.back, deck && styles.stack, allowed && styles.legal]}>
+              {deck ? <MarriageCardBack /> : current?.kind !== 'CARD_DISCARDED' && (pub.top_discard
+                ? <CompactCardFace rank={pub.top_discard.rank} suit={pub.top_discard.suit} joker={pub.top_discard.rank === null} />
+                : <Text style={styles.face}>—</Text>)}
+            </View>
+            <Text style={styles.label}>{deck ? deckLabel : ui('marriage.last_discard')}</Text>
+          </Pressable>;
+        })}
+        <View style={styles.spot}>
+          <Pressable accessibilityRole="button" disabled={!privateMaal} aria-expanded={maalVisible} accessibilityState={{ disabled: !privateMaal, expanded: maalVisible }}
+            onPress={() => onToggleMaal ? onToggleMaal() : setMaalFace({ key: maalKey, visible: !maalVisible })} testID="marriage-maal-spot"
+            accessibilityLabel={pub.maal_selected===false?ui("marriage.maal_empty"):privateMaal ? maalLabel : ui("marriage.maal_hidden")} style={[styles.card, compact && {width:38,height:52}, pub.maal_selected===false&&{backgroundColor:colors.surface,borderStyle:'dashed'}, !maalVisible && !(pub.maal_selected === false) && styles.back]}>
+            {maalVisible && privateMaal ? <CompactCardFace rank={privateMaal.tiplu.rank} suit={privateMaal.tiplu.suit} /> : pub.maal_selected === false ? null : <MarriageCardBack />}
+          </Pressable>
+          <Text style={styles.label}>{ui("marriage.maal")}</Text>
+          {!compact && pub.maal_selected !== false && <Text style={styles.caption}>{maalLabel}</Text>}
+        </View>
       </View>
-      <View style={styles.spot}>
-        <Pressable ref={stock} testID="marriage-stock-spot" accessibilityRole="button" accessibilityLabel={ui("marriage.take_stock_count", { "count": pub.stock_count })}
-          disabled={!legalSource('stock')} accessibilityState={{ disabled: !legalSource('stock') }}
-          onPress={() => onAction('DRAW_CARD', { source: 'stock' })} style={[styles.card, compact && {width:38,height:52}, styles.back, styles.stack, legalSource('stock') && styles.legal]}>
-          <MarriageCardBack />
-        </Pressable>
-        <Text style={styles.label}>{ui("marriage.deck_count", { "count": pub.stock_count })}</Text>
-        {!compact && legalSource('stock') && <ActionCue active style={styles.caption}>{ui("marriage.tap_draw")}</ActionCue>}
-      </View>
-      <View style={styles.spot}>
-        <Pressable accessibilityRole="button" disabled={!privateMaal} aria-expanded={maalVisible} accessibilityState={{ disabled: !privateMaal, expanded: maalVisible }}
-          onPress={() => onToggleMaal ? onToggleMaal() : setMaalFace({ key: maalKey, visible: !maalVisible })} testID="marriage-maal-spot"
-          accessibilityLabel={pub.maal_selected===false?ui("marriage.maal_empty"):privateMaal ? maalLabel : ui("marriage.maal_hidden")} style={[styles.card, compact && {width:38,height:52}, pub.maal_selected===false&&{backgroundColor:colors.surface,borderStyle:'dashed'}, !maalVisible && !(pub.maal_selected === false) && styles.back]}>
-          {maalVisible && privateMaal ? <CompactCardFace rank={privateMaal.tiplu.rank} suit={privateMaal.tiplu.suit} /> : pub.maal_selected === false ? null : <MarriageCardBack />}
-        </Pressable>
-        <Text style={styles.label}>{ui("marriage.maal")}</Text>
-        {!compact && <Text style={styles.caption}>{maalLabel}</Text>}
-      </View>
+      {!compact && (legalSource('discard') || legalSource('stock')) &&
+        <ActionCue active style={styles.drawHint}>{ui('marriage.tap_draw')}</ActionCue>}
     </View>}
     </>;
   return <View ref={area} style={compact ? {paddingVertical:4} : styles.area}>
@@ -139,7 +142,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   dialog: { width: '100%', maxWidth: 440, padding: 16, gap: 20, borderRadius: 16, backgroundColor: colors.surface },
   dialogHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 }, heading: { flex: 1, color: colors.accent, fontFamily: fonts.medium, fontSize: 18 },
   sequence: { flexDirection: 'row', justifyContent: 'center', gap: 12 }, sequenceCard: { alignItems: 'center', gap: 8 }, largeCard: { width: 64, height: 92 },
-  area: { flex: 1, minHeight: 320, justifyContent: 'center', position: 'relative', gap: 4 }, spots: { width: '100%', maxWidth: 260, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'flex-start', paddingTop: 4 }, spot: { flex: 1, maxWidth: 150, alignItems: 'center', gap: 4 },
+  area: { flex: 1, minHeight: 320, justifyContent: 'center', position: 'relative', gap: 4 }, spots: { width: '100%', maxWidth: 260, gap: 5, paddingTop: 4 }, spot: { flex: 1, maxWidth: 150, alignItems: 'center', gap: 4 },
+  drawRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  drawHint: { alignSelf: 'center', color: colors.text, textAlign: 'center', fontFamily: fonts.medium, fontSize: 12 },
   label: { backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 5, color: colors.accent, fontFamily: fonts.medium, fontSize: 12, textAlign: 'center' }, card: { width: 52, height: 72, backgroundColor: colors.cardFace, borderRadius: 7, borderWidth: 2, borderColor: colors.cardBorder, alignItems: 'center', justifyContent: 'center' },
   legal: { borderColor: colors.attention, borderWidth: 3, boxShadow: `0px 0px 9px ${colors.turnSurface}` },
   back: { backgroundColor: colors.cardBack, borderColor: colors.cardBorder }, stack: { boxShadow: `3px 3px 0 ${colors.cardBorder}` }, face: { fontFamily: fonts.medium, fontSize: 24, color: colors.cardInk }, red: { color: colors.cardRed },

@@ -5,19 +5,19 @@ from dataclasses import dataclass, fields
 @dataclass(frozen=True)
 class ScoringRules:
     # Totals for one, two, or three copies (not a per-card multiplier).
-    tiplu: tuple[int, int, int] = (3, 8, 15)
-    jhiplu: tuple[int, int, int] = (2, 5, 10)
-    poplu: tuple[int, int, int] = (2, 5, 10)
+    tiplu: tuple[int, int, int] = (3, 6, 9)
+    jhiplu: tuple[int, int, int] = (2, 4, 6)
+    poplu: tuple[int, int, int] = (2, 4, 6)
     alter: tuple[int, int, int] = (1, 2, 3)
-    man: tuple[int, int, int] = (2, 5, 10)
-    marriage: tuple[int, int, int] = (10, 25, 50)
+    man: tuple[int, int, int] = (1, 2, 3)
+    marriage: tuple[int, int, int] = (10, 20, 30)
     initial_tunnela_declaration: bool = True
-    tunnela_bonus: int = 5
+    tunnela_bonus: int = 0
     tunnela_scope: str = "shown"
     maal_requires_seen: bool = True
     seen_payment: int = 3
     unseen_payment: int = 10
-    dublee_win_bonus: int = 5
+    dublee_win_bonus: int = 0
 
     def __post_init__(self):
         for name in ("tiplu", "jhiplu", "poplu", "alter", "man", "marriage"):
@@ -47,7 +47,8 @@ class ScoringRules:
 
 
 SCORING_PRESETS = {
-    "house": ScoringRules(),
-    "simple": ScoringRules(tiplu=(3, 6, 9), jhiplu=(2, 4, 6), poplu=(2, 4, 6),
-                           man=(2, 4, 6), marriage=(0, 0, 0), tunnela_scope="off", dublee_win_bonus=0),
+    "standard": ScoringRules(),
+    "house": ScoringRules(tiplu=(3, 8, 15), jhiplu=(2, 5, 10), poplu=(2, 5, 10),
+                          man=(2, 5, 10), marriage=(10, 25, 50), tunnela_bonus=5, dublee_win_bonus=5),
+    "simple": ScoringRules(man=(2, 4, 6), marriage=(0, 0, 0), tunnela_scope="off", dublee_win_bonus=0),
 }

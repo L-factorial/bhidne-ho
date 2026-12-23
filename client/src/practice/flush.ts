@@ -227,8 +227,21 @@ export function flushView(s: Flush): Partial<RoomSnapshot> {
   const { bet, show, target, remaining } = terms(s);
   const c = s.config;
   const seen = s.players[0].visibility === 'seen';
+  const pot = s.players.reduce((sum, p) => sum + p.total_contribution, 0);
+  // Practice already shows every hand after the game, including folded seats.
+  // During a pending show only the requester has turned over their cards.
+  const hand = (i: number) => ({
+    player_id: s.players[i].player_id,
+    cards: s.hands[i].map(card => ({ rank: rank(card), suit: suit(card) })),
+  });
+  const winner = s.winners?.[0];
+  const settlement = winner === undefined ? null : {
+    winner_ids: [s.players[winner].player_id],
+    payouts: [{ player_id: s.players[winner].player_id, amount: pot }],
+    shown_hands: s.players.map((_, i) => hand(i)),
+  };
   const kinds =
-    s.turn !== 0
+    settlement || s.turn !== 0
       ? []
       : s.pending
       ? s.pending.accepted
@@ -263,24 +276,30 @@ export function flushView(s: Flush): Partial<RoomSnapshot> {
       history: s.history,
       bets: s.bets,
       public: {
-        status: 'in_progress',
+        status: settlement ? 'finished' : 'in_progress',
         round_number: 1,
-        round_results: [],
+        round_results: settlement ? [{
+          round_number: 1,
+          winner_ids: settlement.winner_ids,
+          net_changes: s.players.map((p, i) => ({
+            player_id: p.player_id, amount: (i === winner ? pot : 0) - p.total_contribution,
+          })),
+        }] : [],
         next_dealer_id: null,
-        current_player_id: String(s.turn + 1),
+        current_player_id: settlement ? null : String(s.turn + 1),
         players: s.players,
         current_blind_bet: s.blind,
         current_seen_bet: s.blind * 2,
-        pot: s.players.reduce((n, p) => n + p.total_contribution, 0),
-        revealed_hands: [],
-        settlement: null,
+        pot,
+        revealed_hands: !settlement && s.requester !== null ? [hand(s.requester)] : [],
+        settlement,
         pending_side_show: s.pending ?? null,
         pending_show:
-          s.requester === null ? null : { requester_id: String(s.requester + 1), target_id: String(s.turn + 1) },
+          settlement || s.requester === null ? null : { requester_id: String(s.requester + 1), target_id: String(s.turn + 1) },
       },
       private: {
         cards: seen ? s.hands[0] : [],
-        side_show: s.comparison ?? null,
+        side_show: settlement ? null : s.comparison ?? null,
         actions: {
           kinds,
           required_bet: bet,

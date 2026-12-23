@@ -79,3 +79,28 @@ def test_betting_cycle_counts_paid_side_show_without_double_counting_legacy_prep
     events[-4]['amount']=10
     events[-3]['amount']=0
     assert flush_action_history(events)[-1]['betting_round']==3
+
+
+async def test_flush_next_round_only_replays_cards_from_the_public_show():
+    host, game = await make_host('flush', 2)
+    try:
+        await start(host, game)
+        for command in ('DEAL_CARDS', 'SKIP_CUT', 'SEE_CARDS', 'SHOW', 'REVEAL_CARDS'):
+            await action(host, game, command)
+        engine = game.flush_target.adapter.checkpoint()
+        settlement = engine.get_state().settlement
+        expected = [{'player_id': hand.player_id, 'cards': list(map(str, hand.cards))}
+                    for hand in settlement.shown_hands]
+        assert len(expected) == 2
+        engine.prepare_next_round(settlement.winner_ids[0])
+        for user in ('u0', 'u1', 'u2'):
+            view = (await host.snapshot('room', user))['flush']
+            assert view['previous_shown_hands'] == expected
+            assert view['public']['settlement'] is None
+        engine.deal_cards(engine.get_state().current_player_id)
+        engine.skip_cut(engine.get_state().current_player_id)
+        engine.fold(engine.get_state().current_player_id)
+        engine.prepare_next_round(engine.get_state().settlement.winner_ids[0])
+        assert (await host.snapshot('room', 'u2'))['flush']['previous_shown_hands'] == []
+    finally:
+        await host.close()

@@ -1,3 +1,4 @@
+import { TableExitContext } from './TableExitActions';
 import { ThemeAction } from './ThemeAction';
 import { LanguageToggle } from './LanguageToggle';
 import { flushPlayerName } from '../multiplayer/flush';
@@ -65,6 +66,7 @@ export function GameStats({ snapshot, onToolbarHeight, open, onOpen, onClose, ch
       <ThemeAction summary />
       <LanguageToggle summary />
     </View>}
+    {!open && <TableExitContext.Consumer>{icons => icons}</TableExitContext.Consumer>}
     {open && <View testID="game-stats-overlay" accessibilityLabel={ui('common.game_stats')} style={{ position: 'absolute', inset: 0, zIndex: 40, elevation: 20, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: radii.medium, overflow: 'hidden' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, borderBottomWidth: 1, borderColor: c.border }}>
         <Text accessibilityRole="header" style={{ ...text, fontFamily: fonts.medium, flex: 1 }}>{ui('common.game_stats')}</Text>

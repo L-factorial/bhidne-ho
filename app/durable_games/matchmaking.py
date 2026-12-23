@@ -88,7 +88,7 @@ class MatchmakingQueue:
                   AND NOT u.deletion_pending AND NOT u.erased
                   AND (u.suspended_until IS NULL OR u.suspended_until<=now())
                   AND NOT EXISTS (SELECT 1 FROM public_participants WHERE player_id=s.player_id)
-                  AND NOT EXISTS (SELECT 1 FROM active_table_players WHERE user_id=s.player_id)
+                  AND NOT game_seat_conflict(s.player_id)
                   AND NOT EXISTS (SELECT 1 FROM matchmaking_searches other WHERE other.batch_id=b.id
                                   AND social_blocked(s.player_id,other.player_id))
                 ORDER BY s.position FOR UPDATE OF s, u
@@ -104,7 +104,7 @@ class MatchmakingQueue:
                 await db.execute("DELETE FROM matchmaking_batches WHERE id=%s AND game=%s AND ready_at IS NOT NULL", (batch_id, self.game))
                 return False
             # Recheck after taking the user locks in a fresh READ COMMITTED snapshot.
-            if await (await db.execute("SELECT 1 FROM active_table_players WHERE user_id=ANY(%s::uuid[])",
+            if await (await db.execute("SELECT 1 FROM users WHERE id=ANY(%s::uuid[]) AND game_seat_conflict(id)",
                                        ([row[0] for row in rows],))).fetchone():
                 await db.execute("UPDATE matchmaking_batches SET ready_at=NULL,expires_at=now() WHERE id=%s", (batch_id,))
                 return False
@@ -118,14 +118,16 @@ class MatchmakingQueue:
             now, = await (await db.execute("SELECT clock_timestamp()")).fetchone()
             await self._expire(db, now)
             if join is not None:
+                # Serialize with private seat acquisition. Re-read occupancy after the lock.
+                await db.execute('SELECT id FROM users WHERE id=%s FOR UPDATE', (player,))
                 await db.execute("""
                     INSERT INTO matchmaking_searches(player_id, request_id, eligible_at, expires_at, game, nickname)
                     SELECT id, %s, %s, %s, %s, %s FROM users WHERE id=%s AND NOT deletion_pending AND NOT erased
                       AND (suspended_until IS NULL OR suspended_until<=now())
                       AND NOT EXISTS (SELECT 1 FROM public_participants WHERE player_id=users.id)
-                      AND NOT EXISTS (SELECT 1 FROM active_table_players WHERE user_id=%s)
+                      AND NOT game_seat_conflict(users.id)
                     ON CONFLICT (player_id) DO NOTHING
-                """, (join, now, now + SEARCH, self.game, nickname, player, player))
+                """, (join, now, now + SEARCH, self.game, nickname, player))
             elif offer is not None and accept:
                 await db.execute("""
                     UPDATE matchmaking_searches SET accepted=true, missed=false
@@ -154,7 +156,7 @@ class MatchmakingQueue:
             DELETE FROM matchmaking_searches s WHERE s.game=%s AND NOT EXISTS (
                 SELECT 1 FROM matchmaking_batches WHERE id=s.batch_id AND ready_at IS NOT NULL
             ) AND (s.expires_at<=%s OR (s.missed AND NOT s.accepted AND s.deadline<=%s)
-                OR EXISTS (SELECT 1 FROM active_table_players WHERE user_id=s.player_id)
+                OR game_seat_conflict(s.player_id)
                 OR EXISTS (SELECT 1 FROM users WHERE id=s.player_id AND (deletion_pending OR erased OR suspended_until>now())))
         """, (self.game, now, now))
         missed = await (await db.execute("""

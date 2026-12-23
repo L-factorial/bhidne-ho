@@ -7,6 +7,8 @@ const {fixture}=require('./game-stats.cjs');
   const f=await fixture(browser,'flush',4,width,false,s=>{
    const pub=s.flush.public;
    pub.pending_show=null;
+   pub.status='finished';
+   pub.current_player_id=null;
    pub.settlement={winner_ids:['1'],payouts:[{player_id:'1',amount:15},{player_id:'2',amount:0}],salami_transfers:[],
     shown_hands:[{player_id:'1',cards:[{rank:2,suit:'C'},{rank:5,suit:'C'},{rank:7,suit:'D'}]},{player_id:'2',cards:[{rank:2,suit:'D'},{rank:3,suit:'S'},{rank:5,suit:'S'}]}]};
    pub.round_results=[{round_number:pub.round_number,net_changes:[{player_id:'1',amount:8},{player_id:'2',amount:-8}]}];
@@ -14,6 +16,7 @@ const {fixture}=require('./game-stats.cjs');
   });
   const {page}=f,overlay=page.getByTestId('flush-show-overlay');await overlay.waitFor();
   const hands=overlay.getByRole('tab',{name:'Shown hands',exact:true}),results=overlay.getByRole('tab',{name:'Results',exact:true});
+  assert.equal(await overlay.getByTestId('flush-result-winner').innerText(), 'Winner: Player 1');
   assert.equal(await hands.getAttribute('aria-selected'),'true');
   assert.equal(await overlay.getByTestId('flush-card-arc').count(),2);
   assert.equal(await overlay.getByTestId('flush-result-summary').count(),0);

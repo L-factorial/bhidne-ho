@@ -1,3 +1,4 @@
+import { RoomExitIcons, TableExitContext } from './TableExitActions';
 import {LivePresentationContext,useLivePresentation} from '../multiplayer/LivePresentationContext';
 import {clearObsoleteTurnError} from '../multiplayer/gameRequestFeedback';
 import {DistributedChat} from './DistributedChat';
@@ -55,7 +56,8 @@ import { request } from '../multiplayer/api';
 
 type InvitePlayer = { user_id: string; display_name: string; username?: string | null; eligible?: boolean; reason?: string | null };
 
-export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLedger, onReturnToTable, runtime, socialChannel, chat, onOpenChange, onViewChange, onLoadingChange, requestedMatchId, requestedEntry, onEntryError, roomId, apiUrl, token, connected, sessionActive = true, members, presenceKnown = true, roomMembers = members, connectionMessage, userId, pokes, personal, onGameTypeChange, creationEnabled = true, gameType = 'callbreak' }: {
+export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavigationId, onOpenLedger, onReturnToTable, runtime, socialChannel, chat, onOpenChange, onViewChange, onLoadingChange, requestedMatchId, requestedEntry, onEntryError, roomId, apiUrl, token, connected, sessionActive = true, members, presenceKnown = true, roomMembers = members, connectionMessage, userId, pokes, personal, onGameTypeChange, creationEnabled = true, gameType = 'callbreak' }: {
+  onOpenHatterika: () => void;
   requestedChat?:{matchId:string;eventId:string;scope?:'table'|'game';gameId?:string}; requestedNavigationId?:string;
   onOpenLedger?: (target:LedgerTarget)=>void;
   onReturnToTable?: (table:import('../multiplayer/playFeed').PlayTable)=>void;
@@ -82,6 +84,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const snapshotRef=useRef(snapshot);snapshotRef.current=snapshot;
   const rescheduleRefresh=useRef<()=>void>(()=>{});
+  const [hatterika, setHatterika] = useState(false);
   const [open, setOpen] = useState(false);
   const [scopedChat,setScopedChat]=useState<string>();
   useEffect(()=>{if(requestedChat&&requestedChat.matchId===snapshot?.match_id&&runtime&&(!runtime.root.ephemeralEnabled||requestedChat.scope==='game'))setScopedChat(requestedChat.eventId);},[requestedChat?.eventId,snapshot?.match_id,runtime]);
@@ -174,7 +177,9 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
   useEffect(()=>{openedInvitation.current=null;},[requestedNavigationId]);
   useEffect(() => {
     if ((!requestedEntry || requestedEntry === 'watch') && requestedMatchId && snapshot?.match_id === requestedMatchId && snapshot.status !== 'ended' && openedInvitation.current !== requestedMatchId) {
-      openedInvitation.current = requestedMatchId; setLive(true); setOpen(true);
+      openedInvitation.current = requestedMatchId;
+      if (snapshot.seated_elsewhere) { setError(ui('feedback.leave_first')); return; }
+      setLive(true); setOpen(true);
     }
   }, [requestedMatchId, requestedEntry, snapshot?.match_id, snapshot?.status, requestedNavigationId]);
   useEffect(() => {
@@ -324,6 +329,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
     try {
       const data = await api(selectedMatch.current ? `?match_id=${encodeURIComponent(selectedMatch.current)}` : '');
       if (alive.current && generation.current === version) {
+        if (data.seated_elsewhere) { setError(ui('feedback.leave_first')); return; }
         setSnapshot(data); setLive(data.status !== 'empty'); setOpen(true);
       }
     } catch (error) {
@@ -345,7 +351,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
     } catch (error) {
       if (alive.current && generation.current === version) {
         if (error instanceof GameRequestError && error.detail?.code === 'PLAYER_ALREADY_AT_TABLE') {
-          if(join||!runtime)setSeatConflict(error.detail);
+          if((join||!runtime) && error.detail.room_id && error.detail.match_id)setSeatConflict(error.detail);
           setOpen(false);
         }
         if(!runtime||join||!(error instanceof GameRequestError))setError(playerError(error, ui("feedback.cannot_update_game")));
@@ -391,8 +397,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
   }
   const mobileGame = mobile;
   const canCreate = snapshot?.status === 'empty' || (snapshot?.status === 'finished' && !snapshot.table?.requires_replacement) || snapshot?.status === 'ended';
-  const canEnd = !!snapshot?.can_end_table || ((!canCreate || snapshot?.status === 'finished') &&
-    (snapshot?.is_creator || (connected && roomMembers.length === 1 && roomMembers[0] === userId)));
+  const canEnd = snapshot?.is_creator && snapshot.status !== 'empty' && snapshot.status !== 'ended';
   const gameName = ({ marriage: 'Marriage', callbreak: 'Call Break', flush: 'Flush' })[(canCreate ? gameType : snapshot?.game_type) || 'callbreak'];
   const noun = (canCreate ? gameType : snapshot?.game_type) === 'flush' ? 'table' : 'game';
   const autoPlay = snapshot?.game_type === 'callbreak' && snapshot.session?.controls.some(c => c.user_id === userId && c.mode === 'auto');
@@ -425,8 +430,6 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
   async function lobbyAction(suffix: string, payload: object = {}): Promise<void> {
     await performLobbyAction(suffix, payload);
   }
-  const endControl = canEnd
-    ? <EndGameControl table={snapshot?.game_type === 'flush' || snapshot?.status === 'finished'} key={`end-${snapshot?.match_id}`} busy={busy} onEnd={() => lobbyAction('/end')} /> : null;
   const lifecycleControl = snapshot?.table ? <TableControls starting={startingGame} menuSection="manage" table={snapshot.table} members={roomMembers} userId={userId} busy={busy} formationBlocked={formationBlocked}
     act={(command, payload) => lobbyAction(`/table/${command}`, payload)}
     start={() => lobbyAction('/start', { play_mode: 'manual', rules_revision: snapshot.flush_settings?.rules_revision })} /> : null;
@@ -454,6 +457,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
         data=latest;
       }
       if (!alive.current || generation.current !== version) return;
+      if (data.seated_elsewhere) { setError(ui('feedback.leave_first')); return; }
       selectedMatch.current = data.match_id;
       setSnapshot(data); setLive(true); setOpen(true);
     } catch (failure) {
@@ -461,7 +465,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
       setError(playerError(failure, ui("feedback.could_not_enter_this_table")));
       if (failure instanceof GameRequestError && failure.detail?.code === 'PLAYER_ALREADY_AT_TABLE') {
         setOpen(false);
-        setSeatConflict(failure.detail);
+        if (failure.detail.room_id && failure.detail.match_id) setSeatConflict(failure.detail);
       }
     } finally {
       pending.current = false;
@@ -525,6 +529,8 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
         backgroundColor: gameTheme.colors.background, paddingTop: insets.top, paddingBottom: insets.bottom,
         paddingLeft: insets.left, paddingRight: insets.right,
       }]}><View accessibilityViewIsModal testID="live-game-overlay" style={[styles.liveOverlay, (mobileGame || snapshot.game_type === 'flush') && !chat && { paddingBottom: 0 }]}>
+        <TableExitContext.Provider value={<RoomExitIcons snapshot={snapshot} busy={busy}
+          act={command => void lobbyAction(command === 'leave' || command === 'end' ? '/' + command : '/table/' + command)} />}>
         {snapshot.game_type === 'flush' ? <FlushTable connectionReady={connected && synced} onLock={() => void lobbyAction('/table/lock')} tableControl={<>{lifecycleControl}{snapshot.rule_proposal?.status !== 'PENDING' && ruleReview}</>} onFormationBlocked={setFormationBlocked} key={snapshot.match_id} snapshot={{ ...(visibleSnapshot || snapshot), starting: startingGame }} busy={busy} error={uiLabel(error, 'feedback')}
           social={{ connected, phrases: personal.phrases, save: personal.save, send: text => social.send(snapshot.match_id!, null, text) }}
           onSave={payload => lobbyAction('/flush-settings', payload)} onStart={rules_revision => lobbyAction('/start', { rules_revision })}
@@ -536,6 +542,7 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
           social={{ connected, phrases: personal.phrases, save: personal.save, send: (recipient, text) => social.send(snapshot.match_id!, recipient, text) }} />
         : <LiveGameTable connectionReady={connected && synced} requestBusy={pendingAction} lobbyControl={<>{menuLeaveControl}{leaveControl}</>} tableControl={<>{lifecycleControl}{snapshot.rule_proposal?.status !== 'PENDING' && ruleReview}</>} onTableAction={command => void lobbyAction(`/table/${command}`)} endControl={canEnd ? <EndGameControl table={snapshot.status === 'finished'} compact busy={busy} onEnd={() => lobbyAction('/end')} /> : null} onNextDeal={() => lobbyAction('/next-deal', { deal_number: snapshot.round_review?.deal_number })} key={snapshot.match_id} snapshot={{ ...(visibleSnapshot || snapshot), starting: startingGame }} busy={busy || !!autoPlay} error={uiLabel(error, 'feedback')} onAction={gameAction} onNewGame={() => { setCapacity(snapshot.capacity === 5 ? 5 : 4); setLive(false); setOpen(true); }} onStart={() => lobbyAction('/start', { play_mode: 'manual' })} onSave={settings => lobbyAction('/settings', settings)} onBack={collapseGame}
           social={{ connected, phrases: personal.phrases, save: personal.save, send: (recipient, text) => social.send(snapshot.match_id!, recipient, text) }} />}
+        </TableExitContext.Provider>
         <ScrollView testID="game-footer" style={[styles.gameFooter, mobileGame && { borderTopWidth: 0 }]} contentContainerStyle={{ gap: 4 }} nestedScrollEnabled>
           {snapshot.can_join && !snapshot.your_player_id && <View testID="in-game-invitation" style={[styles.invitation, { padding: 14, margin: 12, marginBottom: 0 }]}>
             <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.summary}>{ui("rooms.new_game_ready", { "game": gameName, "kind": noun })}</Text>
@@ -552,13 +559,17 @@ export function RoomGameControl({ requestedChat, requestedNavigationId, onOpenLe
       <GameModalContent><KeyboardFrame style={[styles.overlay, { paddingVertical: 16 }]}><View accessibilityViewIsModal style={styles.modal}>
         <FormScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={styles.title}>{ui("rooms.create_table")}</Text>
-          <CreateTableForm onUnselectedInviteQueryChange={setUnselectedInviteQuery} session={{user_id:userId,token}} game={gameType} setGame={value=>onGameTypeChange?.(value)} callbreakPlayers={capacity} setCallbreakPlayers={setCapacity} invitees={selectedInvitees} setInvitees={setSelectedInvitees} busy={busy || !creationEnabled}/>
+          <CreateTableForm onUnselectedInviteQueryChange={setUnselectedInviteQuery} session={{user_id:userId,token}} game={hatterika ? 'hatterika' : gameType}
+            setGame={value=>{
+              setHatterika(value === 'hatterika');
+              if(value !== 'hatterika') onGameTypeChange?.(value);
+            }} callbreakPlayers={capacity} setCallbreakPlayers={setCapacity} invitees={selectedInvitees} setInvitees={setSelectedInvitees} busy={busy || !creationEnabled}/>
         </FormScrollView>
         <FormFooter>
           {!!error && <Text activity accessibilityRole="alert" style={styles.modalError}>{uiLabel(error, 'feedback')}</Text>}
           {!synced && <Text activity accessibilityLiveRegion="polite" style={styles.note}>{sessionActive ? ui("common.waiting_for_the_table_service_your_form_will_stay_open_while_it_retries") : ui("feedback.sign_in_again_before_creating_a_table")}</Text>}
           {refreshError && sessionActive && <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.retry_table_service")} onPress={() => setActionTick(value => value + 1)} style={styles.choice}><Text style={styles.text}>{ui("rooms.retry_table_service")}</Text></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.create_this_table")} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui("rooms.create_table")}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={ui(hatterika ? 'common.open_table' : 'rooms.create_this_table')} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => hatterika ? departure.afterDismiss(onOpenHatterika) : void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui(hatterika ? 'common.open_table' : 'rooms.create_table')}</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.choice}><Text style={styles.text}>{ui("common.back_to_room")}</Text></Pressable>
         </FormFooter>
       </View></KeyboardFrame></GameModalContent>}

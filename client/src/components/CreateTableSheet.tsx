@@ -5,7 +5,7 @@ import {Pressable, ScrollView, View} from 'react-native';
 import {RoomSheet} from './RoomSheet';
 import {FormInput} from './FormInput';
 import {useCardTheme} from '../CardThemeProvider';
-import {CreateTableForm} from './CreateTableForm';
+import {CreateTableForm,type CreateGame} from './CreateTableForm';
 import { visualStates, radii, fonts,useTheme} from '../theme';
 import {ui} from '../i18n/copy';
 import {request,apiUrl} from '../multiplayer/api';
@@ -16,10 +16,11 @@ import {GameRequestError} from '../multiplayer/PendingGameAction';
 import type {InvitePlayer} from '../multiplayer/inviteSuggestions';
 import {useCreationProgress} from './CreationCards';
 import type {OriginalDistributedRuntime} from '../multiplayer/OriginalDistributedRuntime';
-type Game='flush'|'marriage'|'callbreak';
+type Game=Exclude<CreateGame,'hatterika'>;
 
-export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,roomActions,onClose,onCreated}:{
+export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,roomActions,onClose,onHatterika,onCreated}:{
   visible?:boolean;runtime?:OriginalDistributedRuntime|null;session:Session;rooms:Room[];playerName:string;roomActions:RoomActions;onClose:()=>void;
+  onHatterika:(room:Room)=>void;
   onCreated:(room:Room,game:Game,match:string)=>void;
 }){
   const {colors:c}=useTheme();
@@ -27,7 +28,9 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
   const pendingCreation=creation.cards.length>0;
   const formVisible=useRef(visible);formVisible.current=visible;
   const {id:cardTheme}=useCardTheme();
-  const [game,setGame]=useState<Game>('flush'),[roomId,setRoomId]=useState(rooms[0]?.room_id??'');
+  const [game,setGame]=useState<CreateGame>('flush'),[roomId,setRoomId]=useState(rooms[0]?.room_id??'');
+  const hatterika=game==='hatterika';
+  const actionLabel=ui(hatterika?'common.open_table':'rooms.create_table');
   const [callbreakPlayers,setCallbreakPlayers]=useState<4|5>(4);
   const [dropdown,setDropdown]=useState(false);
   const [editingRoom,setEditingRoom]=useState(false),[roomDraft,setRoomDraft]=useState(''),[newRoomName,setNewRoomName]=useState('');
@@ -52,7 +55,7 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
     try{
       let room=inlineRoomName?defaultRoom.current:selected??defaultRoom.current;
       const name=inlineRoomName||newRoomName;
-      if(runtime){
+      if(runtime&&!hatterika){
         const identity=playerName.trim()?null:await request<InvitePlayer>('/auth/me',session);
         const owner=playerName.trim()||identity?.display_name?.trim()||identity?.username?.trim()||ui('common.player');
         const result=await runtime.createGame(room,name||ui('rooms.default_room',{player:owner.slice(0,50)}),{game_type:game,card_theme:cardTheme,...(game==='callbreak'?{player_count:callbreakPlayers}:{}),invitees:invitees.map(player=>player.user_id),notify_room:true});
@@ -67,6 +70,11 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
         room=await roomActions.create(session,{name:name||ui('rooms.default_room',{player:owner.slice(0,50)}),visibility:'public',invitees:[]});defaultRoom.current=room;
       }
       if(!isCurrentSession(apiUrl,session))return;
+      if(hatterika){
+        // Each room already has one Hatterika table, independent of shared matches.
+        if(formVisible.current)onHatterika(room);
+        return;
+      }
       // Membership and table creation retain the runtime's durable command slots.
       await roomActions.enter(session,room.room_id);
       const result=await request<{match_id:string}>(`/test-games/${encodeURIComponent(room.room_id)}`,session,
@@ -82,10 +90,10 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
   const [inviteSuggestionsExpanded,setInviteSuggestionsExpanded]=useState(false);
   const createDisabled=busy||pendingCreation||unselectedInviteQuery||(editingRoom?!roomDraft.trim():(rooms.length>0&&!selected&&!newRoomName));
   return <RoomSheet visible={visible} scrollEnabled={!dropdown && !cardThemeExpanded && !inviteSuggestionsExpanded} presentation="dialog" testID="create-game-table" title={ui('rooms.create_table')} closeLabel={ui('rooms.close_create_table')} onClose={onClose}
-    footer={<View testID="create-game-footer" style={{padding:16,paddingTop:12,borderTopWidth:1,borderColor:c.tableTrim,backgroundColor:c.tableHeader,gap:8,flexShrink:0}}><Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.create_table')} disabled={createDisabled} accessibilityState={{disabled:createDisabled}}
-      onPress={()=>editingRoom?confirmRoom():void create()} style={{minHeight:56,borderRadius: radii.medium,alignItems:'center',justifyContent:'center',backgroundColor:c.primary,borderWidth:2,borderColor:c.onPrimary,opacity:createDisabled?visualStates.disabledOpacity:1,flexDirection:'row',gap:10}}><Ionicons name="add-circle-outline" size={22} color={c.onPrimary}/><Text activity style={{color:c.onPrimary,fontFamily:fonts.medium,fontSize:16}}>{busy?ui('social.sending'):ui('rooms.create_table')}</Text></Pressable></View>}>
+    footer={<View testID="create-game-footer" style={{padding:16,paddingTop:12,borderTopWidth:1,borderColor:c.tableTrim,backgroundColor:c.tableHeader,gap:8,flexShrink:0}}><Pressable accessibilityRole="button" accessibilityLabel={actionLabel} disabled={createDisabled} accessibilityState={{disabled:createDisabled}}
+      onPress={()=>editingRoom?confirmRoom():void create()} style={{minHeight:56,borderRadius: radii.medium,alignItems:'center',justifyContent:'center',backgroundColor:c.primary,borderWidth:2,borderColor:c.onPrimary,opacity:createDisabled?visualStates.disabledOpacity:1,flexDirection:'row',gap:10}}><Ionicons name="add-circle-outline" size={22} color={c.onPrimary}/><Text activity style={{color:c.onPrimary,fontFamily:fonts.medium,fontSize:16}}>{busy?ui('social.sending'):actionLabel}</Text></Pressable></View>}>
     <View style={{padding:16,gap:14}}>
-<CreateTableForm onUnselectedInviteQueryChange={setUnselectedInviteQuery} onInviteSuggestionsExpandedChange={setInviteSuggestionsExpanded} onCardThemeExpandedChange={setCardThemeExpanded} session={session} game={game} setGame={setGame} callbreakPlayers={callbreakPlayers} setCallbreakPlayers={setCallbreakPlayers} invitees={invitees} setInvitees={setInvitees} busy={busy} roomSelector={<View style={{ position: 'relative', zIndex: 50, gap: 8, minWidth:0, width:'100%' }}>
+<CreateTableForm onUnselectedInviteQueryChange={setUnselectedInviteQuery} onInviteSuggestionsExpandedChange={setInviteSuggestionsExpanded} onCardThemeExpandedChange={setCardThemeExpanded} session={session} game={game} setGame={value=>{if(value==='hatterika')setCardThemeExpanded(false);setGame(value);}} callbreakPlayers={callbreakPlayers} setCallbreakPlayers={setCallbreakPlayers} invitees={invitees} setInvitees={setInvitees} busy={busy} roomSelector={<View style={{ position: 'relative', zIndex: 50, gap: 8, minWidth:0, width:'100%' }}>
       {<>
       <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.choose_room')}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.select_room')} accessibilityState={{expanded:dropdown,disabled:busy}} disabled={busy} onPress={()=>setDropdown(open=>!open)} style={{...input,flexDirection:'row',alignItems:'center',gap:10}}>

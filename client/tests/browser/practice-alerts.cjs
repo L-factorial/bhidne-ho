@@ -77,6 +77,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     assert.equal(await banner.count(), 0);
     assert.deepEqual(await saved(), hand);
     await tap('marriage-stock-spot');
+    await tap('hand-attention-collapsed');
     await page
       .getByTestId(/^marriage-hand-card-/)
       .first()

@@ -292,3 +292,34 @@ async def test_leave_ingress_after_flush_closure_records_original_receipt(databa
         assert (await pool.execute('SELECT count(*) FROM active_game_players')).rows == [(0,)]
     finally:
         await host.close()
+
+
+@pytest.mark.parametrize('source', ['public', 'room-hatterika'])
+async def test_cross_game_seat_blocks_entry_until_departure(lobby, source):
+    from app.durable_games.queries import PostgresHostedQueries
+    from app.durable_games.public_play import PublicPlay
+    from app.hatterika.http import Tables, Change
+
+    pool, _, _, users, _, game, _, _, _ = lobby
+    reads = PostgresHostedQueries(pool)
+    actor = users[2]
+    if source == 'public':
+        public = PublicPlay(pool)
+        async with pool.connection() as db, db.transaction():
+            await public._create(db, 'hatterika', 1, [UUID(int=3), UUID(int=4)])
+        match = UUID((await public.state(UUID(int=3)))['match_id'])
+    else:
+        tables = Tables(pool)
+        room = await tables.access(None, 'room', actor, Change(kind='join',version=''))
+    assert (await reads.game_view('room', actor, match_id=UUID(game.match_id)))['seated_elsewhere']
+    assert not (await reads.game_view('room', users[0], match_id=UUID(game.match_id))).get('seated_elsewhere')
+    for action in ('join-queue', 'join-seat'):
+        outcome = (await execute(lobby, actor, action, 0))[0].outcome
+        assert outcome['status'] == 'rejected'
+        assert outcome['detail'] == 'Leave your current table before joining another one.'
+    if source == 'public':
+        await public.exit(UUID(int=3), match)
+    else:
+        await tables.access(None, 'room', actor, Change(kind='leave',version=room['version']))
+    assert not (await reads.game_view('room', actor, match_id=UUID(game.match_id))).get('seated_elsewhere')
+    assert (await execute(lobby, actor, 'join-queue', 0))[0].outcome['status'] == 'accepted'

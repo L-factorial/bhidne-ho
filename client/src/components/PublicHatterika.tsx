@@ -3,12 +3,12 @@ import { ui } from '../i18n/copy';
 import { publicRequestId, type PublicHatterikaTable } from '../multiplayer/usePublicPlay';
 import { HatterikaGame } from '../screens/HatterikaRoom';
 import { signed } from '../hatterika/table';
-import { Button } from '../hatterika/Board';
+
 import { ThemeContext } from '../theme';
 import { useTableTheme } from '../TableThemeProvider';
 import { AppText as Text } from './AppText';
 import { GameModalContent, GameModalRoot } from './GameModal';
-import { RoomSheet } from './RoomSheet';
+import { ExitDialog } from './TableExitActions';
 
 export function PublicHatterika({
   table,
@@ -61,15 +61,8 @@ export function PublicHatterika({
               return undefined;
             }}
           />
-          <RoomSheet
-            visible={confirm && !table.finished}
-            title={ui('rooms.public_leave')}
-            onClose={() => setConfirm(false)}
-          >
-            <Text style={{ color: theme.colors.text }}>{ui('hatterika.forfeit')}</Text>
-            <Button disabled={busy} label={ui('rooms.public_leave')} onPress={exit} />
-            <Button label={ui('common.cancel')} onPress={() => setConfirm(false)} />
-          </RoomSheet>
+          {confirm && !table.finished && <ExitDialog title={ui('rooms.public_leave')} confirm={ui('rooms.public_leave')}
+            detail={ui('hatterika.forfeit')} busy={busy} onClose={() => setConfirm(false)} onConfirm={exit} />}
         </GameModalContent>
       </ThemeContext.Provider>
     </GameModalRoot>

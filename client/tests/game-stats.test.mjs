@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callBreakPreviousStats, callBreakTrickHistory, flushStatsHistory } from '../src/multiplayer/gameStats.ts';
 import { callBreakSeatGeometry, inwardTrickPosition } from '../src/multiplayer/callbreakLayout.ts';
-import { initialHandDrawer, updateHandDrawer } from '../src/multiplayer/handDrawer.ts';
 
 test('Call Break separates prior-round bids/bonus from current bids and merges trick history without duplication', () => {
   const trick = {trick_number:1,complete:true,winner:2,plays:[{player_id:1,card:'AS'},{player_id:2,card:'2S'}]};
@@ -29,25 +28,11 @@ test('Flush individual history includes both sides of a side show and historical
   assert.deepEqual(flushStatsHistory({},null),[]);
 });
 
-test('stats keeps cards collapsed across turns, failures and new deals while consuming attention transitions', () => {
-  const input={deal:'match:1',turn:'first',revision:3,hand:['AS','KH'],busy:false,error:''};
-  let state=updateHandDrawer(initialHandDrawer,input);
-  assert.equal(state.open,true);
-  state=updateHandDrawer({...state,pending:{card:'AS',revision:3}},{...input,keepCollapsed:true,error:'Rejected'});
-  assert.equal(state.open,false);assert.equal(state.pending,null);
-  state=updateHandDrawer(state,{...input,turn:'next',revision:4,keepCollapsed:true});
-  assert.equal(state.open,false);assert.equal(state.entered,'next');
-  assert.equal(updateHandDrawer(state,{...input,turn:'next',revision:4}).open,false);
-  state=updateHandDrawer(state,{...input,deal:'match:2',turn:'new-deal',keepCollapsed:true});
-  assert.equal(state.open,false);
-  assert.equal(updateHandDrawer(state,{...input,deal:'match:2',turn:'new-deal'}).open,false);
-});
-
 const overlaps=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height;
 test('Call Break inward cards and two-row seats do not overlap at narrow widths or larger text sizes', () => {
   for(const width of [240,256,280,336,390,760])for(const scale of [1,1.5,2])for(const count of [2,3,4,5]){
     const layout=callBreakSeatGeometry(count,width,scale);
-    const seats=layout.positions.map(p=>({x:p.x-layout.seatWidth/2,y:p.y-layout.seatHeight/2,width:layout.seatWidth,height:layout.seatHeight}));
+    const seats=layout.positions.map(p=>({x:p.x-layout.seatWidth/2,y:p.y-p.height/2,width:layout.seatWidth,height:p.height}));
     const cards=layout.positions.map((_,index)=>{const p=inwardTrickPosition(layout,index);return{x:p.x-20,y:p.y-28,width:40,height:80};});
     const center={x:layout.center.x-64,y:layout.center.y-32,width:128,height:64};
     for(const [index,card] of cards.entries()){

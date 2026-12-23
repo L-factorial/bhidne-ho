@@ -26,6 +26,21 @@ for(const [kind,operation,empty] of [...['callbreak','marriage','flush'].flatMap
  });
  const menu=page.getByTestId(kind+'-menu-drawer');
  async function submit(){
+  if(fail){
+   const hand=page.getByTestId('hand-attention-expanded');
+   if(await hand.isVisible())await hand.click();
+   const viewport=await page.getByTestId(kind+'-play-viewport').boundingBox();
+   const shortcut=page.getByTestId('table-'+operation);
+   const rect=await shortcut.boundingBox();
+   const tray=await page.getByTestId(kind==='flush'?'flush-hand-dock':kind+'-mobile-hand').boundingBox();
+   assert.ok(tray.y-(rect.y+rect.height)>=5,'shortcut tap area clears the collapsed tray');
+   assert.ok(rect.y>=viewport.y && rect.y+rect.height<=viewport.y+viewport.height+1,'shortcut is inside the table area');
+   assert.ok(operation==='leave'?rect.x<50:rect.x>viewport.width-60,'shortcut is on the correct side');
+   await shortcut.click();
+   assert.equal(calls,0,'shortcut requires confirmation');
+   await page.getByRole('button',{name:operation==='leave'?'Leave Table':kind==='flush'?'End table for everyone':'End game for everyone',exact:true}).click();
+   return;
+  }
   if(!await menu.isVisible())await page.getByRole('button',{name:'Table menu',exact:true}).click();
   if(operation==='leave'){await menu.getByRole('button',{name:'Leave Table',exact:true}).click();}
   else {

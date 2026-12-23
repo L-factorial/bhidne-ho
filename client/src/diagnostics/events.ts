@@ -1,6 +1,6 @@
 /** Bounded, memory-only diagnostics. Never accept payloads, URLs or error text. */
 export type DiagnosticEvent = 'request.started'|'request.succeeded'|'request.failed'|'app.started'|'app.state'|'app.transition'|'app.unhandled_error'|'app.unhandled_rejection'|'socket.connecting'|'socket.ready'|'socket.disconnected';
-type Details = {operation?: 'request'|'message.send'; requestId?: number; method?: string; status?: number; durationMs?: number; reason?: 'timeout'|'cancelled'|'failure'|'close'|'error'|'heartbeat'|'protocol'|'send'; fatal?: boolean; state?: string; screen?: string; tab?: string; code?: number};
+type Details = {operation?: 'request'|'message.send'|'public.join'; requestId?: number; method?: string; status?: number; durationMs?: number; reason?: 'timeout'|'cancelled'|'failure'|'close'|'error'|'heartbeat'|'protocol'|'send'; fatal?: boolean; state?: string; screen?: string; tab?: string; code?: number};
 export type DiagnosticEntry = {time: number; level: 'info'|'warn'|'error'; event: DiagnosticEvent; details: Details};
 const capacity = 300;
 const entries: DiagnosticEntry[] = [];

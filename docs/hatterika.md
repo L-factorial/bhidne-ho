@@ -2,9 +2,9 @@
 
 Hatterika! is the same game known in English as **What the Heck!** Open **Basic Game Rules** in the table menu during room play, bot practice or public play.
 
-Open a room, select **Hatterika!**, and join the table. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat so you can return. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. There is no turn timeout.
+In Friends & Family, choose **Create game table**, select **Hatterika!** and choose a room. From inside a room, use **Create game** and select **Hatterika!**. Choose **Open table** to join or return to that room’s single Hatterika table. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat so you can return. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. There is no turn timeout.
 
-The server shuffles +1 through +10 and −1 through −5. Each player gets bids 1 through 15. Once a bid is locked it cannot change. After everyone locks, all bids appear together and duplicate values are crossed out. Every bid is spent. The tray collapses for a 5.2-second reveal. If any bids clash, a single two-second “Hatterika!” callout extends the reveal to 7.2 seconds before the result. The deciding bid and player light up in green for gains or red for penalties. The scoring card moves to that seat and the displayed total updates on arrival. With reduced motion enabled, the same stages use static highlights. The next round or final standings appear automatically.
+The server shuffles +1 through +10 and −1 through −5. Each player gets bids 1 through 15. Once a bid is locked it cannot change. After everyone locks, all bids appear together and duplicate values are crossed out. Every bid is spent. Locking a bid preserves the tray position. The 5.2-second reveal temporarily replaces the tray, which returns in the same position for the next round. If any bids clash, a single two-second “Hatterika!” callout extends the reveal to 7.2 seconds before the result. The deciding bid and player light up in green for gains or red for penalties. The scoring card moves to that seat and the displayed total updates on arrival. With reduced motion enabled, the same stages use static highlights. The next round or final standings appear automatically.
 
 The sign of the combined value determines which unique bid receives it. Positive goes to the highest, negative to the lowest. With no unique bid, the value carries to the next round. Zero consumes the bids and awards nothing. Any unresolved value after round 15 is discarded. All players tied at the highest score win.
 
@@ -15,6 +15,15 @@ Game summary shows completed rounds and current scores. Table summary shows each
 One table per room uses authenticated GET and POST requests at `/hatterika/{room_id}`. The open client polls every 1.2 seconds. Table changes require the observed version. Bids use the match ID and round number so simultaneous players can submit without a version conflict. Only the requesting player's hand and current bid are returned. Bots choose randomly from their own remaining cards before human submissions.
 
 PostgreSQL migration 51 stores current state and removes departed members. Writes serialize per room across workers. The single-process memory runtime stores state until restart. This separate room entry does not participate in the shared table list, invitations or public matchmaking.
+
+## One seat per player
+
+Migration 53 checks all public matches in play, regular social table reservations
+and room Hatterika seats before admitting a player. Public matchmaking checks
+again when creating a match. Back keeps the seat. Leave releases the player's
+seat, and the host's End action releases the room Hatterika reservations while
+retaining the roster and scores for a rematch. Restarting checks everyone again.
+Offline practice is independent of these account reservations.
 
 ## Friends & Family chat and pokes
 

@@ -95,6 +95,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   const [notificationChat,setNotificationChat]=useState<{matchId:string;eventId:string;scope?:'table'|'game';gameId?:string}|undefined>();
   useEffect(() => { diagnostic('app.transition', {screen: 'lobby', tab: lobbyTab}); }, [lobbyTab]);
   const [roomTab,setRoomTab]=useState<'own'|'friends'>('own');
+  const [hatterikaRoom,setHatterikaRoom]=useState<string>();
   const [createTableOpen,setCreateTableOpen]=useState(false);
   const [greetingIdentity, setGreetingIdentity] = useState<InvitePlayer | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -207,7 +208,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
     setLobbyProfileOpen(false); setMemberProfiles({}); setMemberError('');
     setRoomInviteQuery(''); setRoomInviteResults([]); setRoomInvitees([]); setRoomInviteError('');
     setName(''); setCode(''); setSelectedMember(null); setLinkedMatch(undefined); setLinkedEntry(undefined);
-    setGameOpen(false); setError(''); setAuthMode('signin');
+    setHatterikaRoom(undefined); setGameOpen(false); setError(''); setAuthMode('signin');
     setCreateTableOpen(false); setRoomTab('own');
   }, [session?.token]);
 
@@ -418,11 +419,11 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.invite_to_room")} onPress={() => { setInviteOpen(true); setRoomPanel("members"); }} style={{ borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary, paddingHorizontal: 20, minHeight: 44, borderRadius: radii.medium, justifyContent: 'center' }}><Text style={{ color: colors.onPrimary, fontFamily: fonts.medium }}>{ui("rooms.invite")}</Text></Pressable>
           </View>
         </View>
-        {session && !expired && !gameOpen && <HatterikaRoom key={room.room_id+session.user_id} session={session} room={room} />}
+        {session && !expired && !gameOpen && <HatterikaRoom open={hatterikaRoom===room.room_id} close={()=>setHatterikaRoom(undefined)} key={room.room_id+session.user_id} session={session} room={room} />}
         {!roomTablesLoading && !gameOpen && roomPanel === null && chat.navigation}
         <View style={[styles.columns, { flex: 1 }]}>
           <View style={styles.mainColumn}>
-            <GameRoomNameContext.Provider value={current?.name||room.name}>{session && <RoomGameControl requestedNavigationId={notificationNavigationId} requestedChat={notificationChat} onOpenLedger={target=>{setLedgerTarget(target);setLinkedMatch(undefined);setLinkedEntry(undefined);setRoomPanel("ledger");}} onLoadingChange={setRoomTablesLoading} onReturnToTable={table=>void enterActiveTable(table,'watch')} runtime={shared.runtime} socialChannel={shared.socialChannel} onOpenChange={setGameOpen} onViewChange={setViewedMatch} requestedMatchId={linkedMatch} requestedEntry={linkedEntry && linkedEntry.matchId === linkedMatch ? linkedEntry.action : undefined} personal={personal} key={room.room_id} roomId={room.room_id} apiUrl={apiUrl} token={session.token} userId={session.user_id} pokes={shared.pokes} connected={shared.status === 'connected' && !expired} members={current?.connected_members || []} roomMembers={roomMembers} connectionMessage={expired ? shared.error : undefined}
+            <GameRoomNameContext.Provider value={current?.name||room.name}>{session && <RoomGameControl onOpenHatterika={()=>setHatterikaRoom(room.room_id)} requestedNavigationId={notificationNavigationId} requestedChat={notificationChat} onOpenLedger={target=>{setLedgerTarget(target);setLinkedMatch(undefined);setLinkedEntry(undefined);setRoomPanel("ledger");}} onLoadingChange={setRoomTablesLoading} onReturnToTable={table=>void enterActiveTable(table,'watch')} runtime={shared.runtime} socialChannel={shared.socialChannel} onOpenChange={setGameOpen} onViewChange={setViewedMatch} requestedMatchId={linkedMatch} requestedEntry={linkedEntry && linkedEntry.matchId === linkedMatch ? linkedEntry.action : undefined} personal={personal} key={room.room_id} roomId={room.room_id} apiUrl={apiUrl} token={session.token} userId={session.user_id} pokes={shared.pokes} connected={shared.status === 'connected' && !expired} members={current?.connected_members || []} roomMembers={roomMembers} connectionMessage={expired ? shared.error : undefined}
               presenceKnown={shared.presenceFresh && (current?.presence_status ? current.presence_status === 'observed' : !shared.runtime && !!current?.connected_members)} sessionActive={!expired} gameType={selectedGame} onGameTypeChange={setGame} onEntryError={()=>setTransferring(false)} />}</GameRoomNameContext.Provider>
           </View>
         </View>
@@ -638,7 +639,14 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
       </>}
     </View>
   </FormScrollView>
-  {session&&!expired&&<CreateTableSheet visible={createTableOpen} runtime={shared.runtime} session={session} rooms={enterRooms} playerName={greetingName??''} roomActions={shared.roomActions} onClose={()=>setCreateTableOpen(false)} onCreated={(created,game,match)=>{
+  {session&&!expired&&<CreateTableSheet visible={createTableOpen} runtime={shared.runtime} session={session} rooms={enterRooms} playerName={greetingName??''} roomActions={shared.roomActions} onClose={()=>setCreateTableOpen(false)} onHatterika={target=>{
+    setCreateTableOpen(false);
+    setLinkedMatch(undefined);
+    setLinkedEntry(undefined);
+    setHatterikaRoom(target.room_id);
+    if(!enterRooms.some(item=>item.room_id===target.room_id))shared.createdRoom(target);
+    enterRoom(target);
+  }} onCreated={(created,game,match)=>{
     setCreateTableOpen(false);setLinkedMatch(match);setLinkedEntry({matchId:match,action:'watch'});enterRoom(created,game);
   }}/>}
   {session && <ProfileModal visible={lobbyProfileOpen} onClose={() => setLobbyProfileOpen(false)}>

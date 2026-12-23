@@ -50,7 +50,9 @@ export function Button({
 }
 
 export function name(p: Player, me: string) {
-  return p.id === me ? ui('common.you') : p.bot ? ui('hatterika.bot', { number: p.name }) : p.name;
+  if (p.id === me) return ui('common.you');
+  // Room and public bots have numeric seat labels. Practice bots have names.
+  return p.bot && /^\d+$/.test(p.name) ? ui('hatterika.bot', { number: p.name }) : p.name;
 }
 export function Summary({
   table: t,
@@ -180,14 +182,14 @@ function BidSlot({
   );
 }
 
-function ScoringCard({ value }: { value: number }) {
+function ScoringCard({ value, compact = false }: { value: number; compact?: boolean }) {
   const { colors: c } = useTheme();
   return (
     <View
       testID="hatterika-score-card"
       style={{
-        width: 62,
-        height: 85,
+        width: compact ? 48 : 62,
+        height: compact ? 60 : 85,
         borderRadius: 9,
         borderColor: c.tableTrim,
         borderWidth: 2,
@@ -196,9 +198,31 @@ function ScoringCard({ value }: { value: number }) {
         justifyContent: 'center',
       }}
     >
-      <Text style={{ fontSize: 28, color: value < 0 ? c.cardRed : c.cardInk, fontFamily: fonts.editorial }}>
+      <Text style={{ fontSize: compact ? 22 : 28, color: value < 0 ? c.cardRed : c.cardInk, fontFamily: fonts.editorial }}>
         {signed(value)}
       </Text>
+    </View>
+  );
+}
+
+function RoundPrize({ card, total }: { card: number; total: number }) {
+  const { colors: c } = useTheme();
+  const carried = total - card;
+  if (!carried) return <ScoringCard value={card} />;
+  const color = total > 0 ? c.success : total < 0 ? c.danger : c.text;
+  return (
+    <View style={{ alignItems: 'center', gap: 3 }}>
+      <View style={{ backgroundColor: c.surfaceRaised, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 }}>
+        <Text testID="hatterika-carried" style={{ color: c.warning, fontFamily: fonts.medium }}>
+          {ui('hatterika.carried', { points: signed(carried) })}
+        </Text>
+      </View>
+      <ScoringCard value={card} compact />
+      <View style={{ backgroundColor: c.surface, borderWidth: 1, borderColor: color, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 }}>
+        <Text testID="hatterika-total" style={{ color, fontFamily: fonts.medium, fontSize: 16 }}>
+          {ui('hatterika.total')} {signed(total)}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -229,7 +253,7 @@ function bidRule(value: number) {
   return ui(value > 0 ? 'hatterika.high' : value < 0 ? 'hatterika.low' : 'hatterika.zero');
 }
 
-function BidHint({ value, onTable = false }: { value: number; onTable?: boolean }) {
+function BidHint({ value, onTable = false, compact = false }: { value: number; onTable?: boolean; compact?: boolean }) {
   const { colors: c } = useTheme();
   return (
     <>
@@ -243,7 +267,7 @@ function BidHint({ value, onTable = false }: { value: number; onTable?: boolean 
       >
         {bidRule(value)}
       </Text>
-      {value !== 0 && (
+      {!compact && value !== 0 && (
         <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center' }}>
           {ui('hatterika.clashes')}
         </Text>
@@ -274,7 +298,9 @@ export function Board({
     0
   );
   const players = t.players.slice(start).concat(t.players.slice(0, start));
-  const value = reveal?.value ?? (t.card ?? 0) + t.carry;
+  // The live table may already hold the next draw during the reveal.
+  const card = reveal?.card ?? t.card;
+  const value = reveal?.value ?? (card ?? 0) + t.carry;
   const recipient = players.find((p) => p.id === reveal?.recipient);
   const outcomeColor = value > 0 ? c.success : c.danger;
   const rule = bidRule(value);
@@ -475,24 +501,19 @@ export function Board({
             </View>
           );
         })}
-        {t.card !== null || reveal ? (
+        {card !== null ? (
           <View style={{ width: '68%', alignItems: 'center' }}>
             {/* Keep the scoring card centered regardless of the number of lines in either label. */}
             <View style={{ position: 'absolute', bottom: '100%', paddingBottom: 4 }}>
               <Text style={text}>{ui('hatterika.round', { number: t.rounds.length + (reveal ? 0 : 1) })}</Text>
-              {!reveal && !!t.carry && (
-                <Text style={text}>
-                  {signed(t.carry)} {signed(t.card!)}
-                </Text>
-              )}
             </View>
             {/* Unmount the native flight transform before showing the next round's card. */}
             {flight ? (
               <Animated.View testID="hatterika-flight" style={flight}>
-                <ScoringCard value={value} />
+                <RoundPrize card={card} total={value} />
               </Animated.View>
             ) : (
-              <ScoringCard value={value} />
+              <RoundPrize card={card} total={value} />
             )}
             {stage === 'result' && recipient && motion && (
               <View
@@ -511,7 +532,7 @@ export function Board({
             )}
             <View style={{ position: 'absolute', top: '100%', width: '100%', paddingTop: 5, gap: 2 }}>
               {!reveal || !decided ? (
-                <BidHint value={value} onTable />
+                <BidHint value={value} onTable compact={card !== value && size.height < 560} />
               ) : (
                 <Text style={text} numberOfLines={2}>
                   {note}
@@ -575,14 +596,17 @@ export function Hand({
   busy,
   me,
   submit,
+  open,
+  onToggle,
 }: {
+  open: boolean;
+  onToggle: () => void;
   table: Table;
   busy: boolean;
   me: string;
   submit: (card: number) => void;
 }) {
-  const [open, setOpen] = useState(false),
-    [selected, select] = useState<number>();
+  const [selected, select] = useState<number>();
   const { colors: c } = useTheme();
   const locked = t.bid !== null;
   const ownBid = t.bid ?? selected;
@@ -591,6 +615,7 @@ export function Hand({
   return (
     <View
       {...anchor}
+      testID="hatterika-hand-dock"
       style={{
         position: 'absolute',
         bottom: 0,
@@ -606,7 +631,7 @@ export function Hand({
     >
       <HandAreaBar
         open={open}
-        onToggle={() => setOpen(!open)}
+        onToggle={onToggle}
         idleLabel={ui('hatterika.waiting')}
         cue={
           locked
@@ -661,19 +686,9 @@ export function Hand({
                 <Text style={{ color: c.text, fontFamily: fonts.medium, textAlign: 'center' }}>
                   {ui('hatterika.round', { number: t.rounds.length + 1 })}
                 </Text>
-                {!!t.carry && (
-                  <Text style={{ color: c.textMuted, textAlign: 'center' }}>
-                    {ui('hatterika.carry', { points: signed(t.carry) })}
-                  </Text>
-                )}
               </View>
-              <ScoringCard value={t.card} />
+              <RoundPrize card={t.card} total={net} />
               <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-                {!!t.carry && (
-                  <Text style={{ color: c.text, fontFamily: fonts.medium }}>
-                    {ui('hatterika.total')} {signed(net)}
-                  </Text>
-                )}
                 <BidHint value={net} />
               </View>
             </View>
@@ -715,10 +730,7 @@ export function Hand({
                 : ui('hatterika.choose')
             }
             onPress={() => {
-              if (selected) {
-                setOpen(false);
-                submit(selected);
-              }
+              if (selected) submit(selected);
             }}
           />
         </ScrollView>

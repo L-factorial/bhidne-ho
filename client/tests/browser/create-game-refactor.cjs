@@ -41,7 +41,7 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8117';
   const textBounds=await choices.getByRole('tab').evaluateAll(nodes=>nodes.flatMap(n=>[...n.querySelectorAll('[dir="auto"]')].filter(t=>t.textContent.trim()).map(t=>({box:t.getBoundingClientRect().width,scroll:t.scrollWidth}))));
   assert.ok(textBounds.every(t=>t.scroll<=t.box+1),'game labels fit without overflow');
   const rows=await choices.getByRole('tab').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().y));
-  if(width<400)assert.equal(new Set(rows).size,3,'narrow screens stack game choices');
+  if(width<400)assert.equal(new Set(rows).size,4,'narrow screens stack game choices');
   await choices.getByRole('tab',{name:'Call Break',exact:true}).click();
   await sheet.getByRole('radio',{name:'5 players',exact:true}).click();
 

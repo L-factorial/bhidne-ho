@@ -135,8 +135,7 @@ class RoomCreationExecutor:
                 if member is None:
                     detail = 'You are no longer a member of this room.'
             if detail is None:
-                occupied = await (await claim.connection.execute('''SELECT 1 FROM active_table_players WHERE user_id=%s
-                    AND table_id IS DISTINCT FROM %s
+                occupied = await (await claim.connection.execute('''SELECT 1 WHERE game_seat_conflict(%s, %s)
                     UNION ALL SELECT 1 FROM active_game_players WHERE user_id=%s LIMIT 1''',
                     (actor_id, payload.replace_table_id, actor_id))).fetchone()
                 if occupied:

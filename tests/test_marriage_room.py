@@ -76,7 +76,8 @@ def test_marriage_http_lifecycle_private_hands_retries_and_room_chat_policy():
         mid = waiting.json()['match_id']
         assert waiting.json()['game_type'] == 'marriage'
         scoring = waiting.json()['marriage_scoring']
-        assert scoring['tiplu'] == [3, 8, 15]
+        assert scoring == waiting.json()['marriage_scoring_presets']['standard']
+        assert scoring['tiplu'] == [3, 6, 9]
         custom = {**scoring, 'seen_payment': 7, 'man': [1, 3, 6], 'initial_tunnela_declaration': False}
         settings = {'match_id': mid, 'scoring': custom}
         assert client.post(root + '/marriage-settings', headers=headers[1], json=settings).status_code == 403

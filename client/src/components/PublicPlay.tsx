@@ -9,7 +9,7 @@ import {fonts, radii, typography, useTheme} from '../theme';
 import {AppText as Text} from './AppText';
 import {GameIcon} from './BrandArt';
 import type {Session} from '../multiplayer/session';
-import {publicRequestId, usePublicPlay} from '../multiplayer/usePublicPlay';
+import {usePublicPlay} from '../multiplayer/usePublicPlay';
 import {PublicHatterika} from './PublicHatterika';
 import {PublicMatch} from './PublicMatch';
 import {ActivityLine} from './ActivityLine';
@@ -25,8 +25,8 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
   const status = state?.status;
   const [joining, setJoining] = useState<PublicGame>();
   useEffect(() => {
-    if (!viewing || status !== 'idle') setJoining(undefined);
-  }, [viewing, status]);
+    if (!viewing || status !== 'idle' || state?.seated_elsewhere) setJoining(undefined);
+  }, [viewing, status, state?.seated_elsewhere]);
   useEffect(() => {
     if (!status || status === 'idle' || state?.snapshot || state?.hatterika) return;
     setNow(Date.now());
@@ -58,35 +58,42 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
   if (!viewing) return !status || status==='idle' ? null : <View style={{marginTop:10}}>
     {button(status==='offered' ? ui('rooms.public_offered')+' · '+time : ui('rooms.public_resume'),onOpen)}
   </View>;
-  if (state?.hatterika) return <PublicHatterika key={state.match_id} table={state.hatterika} busy={busy} error={feedback} send={send}/>;
-  if (state?.snapshot) return <PublicMatch key={state.match_id} snapshot={state.snapshot} busy={busy} error={feedback} send={send}/>;
-
-
-  return <View testID="public-play" style={{width: '100%', maxWidth: 560, alignSelf: 'center', gap: 16, paddingVertical: 16}}>
-    {rankings ? <PublicLeaderboard session={session} onBack={() => setRankings(false)}/> : <>
+  const match = state?.hatterika
+    ? <PublicHatterika key={state.match_id} table={state.hatterika} busy={busy} error={feedback} send={send}/>
+    : state?.snapshot
+      ? <PublicMatch key={state.match_id} snapshot={state.snapshot} busy={busy} error={feedback} send={send}/>
+      : null;
+  // Keep the destination laid out while the native match modal dismisses.
+  const showGames = status === 'idle' || !!match;
+  return <>
+    <View testID="public-play" pointerEvents={match ? 'none' : 'auto'} accessibilityElementsHidden={!!match}
+      importantForAccessibility={match ? 'no-hide-descendants' : 'auto'} aria-hidden={!!match}
+      style={{width: '100%', maxWidth: 560, alignSelf: 'center', gap: 16, paddingVertical: 16}}>
+    {rankings && !match ? <PublicLeaderboard session={session} onBack={() => setRankings(false)}/> : <>
       <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}>
         <Pressable accessibilityRole="button" accessibilityLabel={ui('common.back')} onPress={onBack}
           style={{minHeight: 44, minWidth: 44, justifyContent: 'center'}}>
           <Ionicons name="chevron-back" size={25} color={c.text}/>
         </Pressable>
         <Text accessibilityRole="header" style={{flexGrow: 1, fontFamily: fonts.editorial, color: c.text, fontSize: typography.pageTitle}}>{ui('rooms.public_play')}</Text>
-        {status==='idle' && <Pressable accessibilityRole="button" onPress={() => setRankings(true)}
+        {showGames && <Pressable accessibilityRole="button" onPress={() => setRankings(true)}
           style={{minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6}}>
           <Ionicons name="trophy-outline" size={20} color={c.accent} accessible={false}/>
           <Text style={{color: c.accent, fontFamily: fonts.medium}}>{ui('rooms.rankings')}</Text>
         </Pressable>}
       </View>
-      {!!feedback && <Text accessibilityRole="alert" style={{color:c.danger}}>{feedback}</Text>}
-      {(!state || busy) && <ActivityLine/>}
-      {status==='idle' && <Text style={{color:c.textMuted}}>{ui('rooms.public_rules')}</Text>}
-      {joining && status==='idle' && <PublicNicknameDialog game={joining} busy={busy}
-        onJoin={nickname => send('join',{game:joining,id:publicRequestId(),nickname})}
+      {!match && !!feedback && <Text accessibilityRole="alert" style={{color:c.danger}}>{feedback}</Text>}
+      {!match && (!state || busy) && <ActivityLine/>}
+      {showGames && <Text style={{color:c.textMuted}}>{ui('rooms.public_rules')}</Text>}
+      {state?.seated_elsewhere && <Text accessibilityRole="alert" style={{color:c.warning}}>{ui('feedback.leave_first')}</Text>}
+      {joining && !state?.seated_elsewhere && status==='idle' && <PublicNicknameDialog game={joining} busy={busy}
+        onJoin={(nickname,id) => send('join',{game:joining,id,nickname})}
         onClose={() => setJoining(undefined)}/>}
       {status==='abandoned' && <>
         <Text style={{color:c.text}}>{ui('rooms.public_abandoned')}</Text>
         {button(ui('rooms.back_to_public_play'),()=>void send('exit',{match_id:state?.match_id}))}
       </>}
-      {state && publicGames.filter(game => status==='idle' || game===state.game).map(game => {
+      {state && publicGames.filter(game => showGames || game===state.game).map(game => {
         const capacity = game==='callbreak' ? 4 : 5;
         const count = state.size || state.waiting?.[game] || 0;
         const label = status==='offered' ? ui('rooms.public_offered') : status==='confirmed' ? ui('rooms.public_confirmed')
@@ -107,7 +114,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
             </View>)}
             <Text style={{color:c.textMuted,marginLeft:'auto'}}>{state.size ? ui('rooms.public_confirmations',{size:state.size,confirmed:state.confirmed}) : ui('rooms.public_waiting',{countText:String(count)})}</Text>
           </View>
-          {status==='idle' ? button(ui('rooms.find_game',{game:gameLabel(game)}),()=>setJoining(game),false,error) : <>
+          {showGames ? button(ui('rooms.find_game',{game:gameLabel(game)}),()=>setJoining(game),false,error || !!state.seated_elsewhere) : <>
             {!!state.nickname && <Text style={{color:c.textMuted,textAlign:'center'}}>{ui('rooms.public_playing_as',{name:state.nickname})}</Text>}
             <Text accessibilityLiveRegion="polite" style={{color:c.text,fontFamily:fonts.editorial,fontSize:20,textAlign:'center'}}>{label}</Text>
             {status==='queued' && <Text style={{color:c.textMuted,textAlign:'center'}}>{ui('rooms.public_position',{position:state.position})}</Text>}
@@ -122,5 +129,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
         </View>;
       })}
     </>}
-  </View>;
+    </View>
+    {match}
+  </>;
 }

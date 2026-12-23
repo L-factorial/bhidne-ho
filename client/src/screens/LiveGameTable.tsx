@@ -22,7 +22,7 @@ import type { RuleProposalView } from '../components/RuleProposal';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { MobileGameHand } from '../components/MobileGameHand';
 import { TableStartCue } from '../components/TableStartCue';
-import { useCallBreakHand } from '../multiplayer/useCallBreakHand';
+import { useHandDrawer } from '../multiplayer/handDrawer';
 import { type ReactNode, useEffect, useState } from 'react';
 import {Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +44,7 @@ export type PlayMode = 'manual';
 
 type Trick = { trick_number: number; plays: { player_id: number; card: string }[]; complete: boolean; winner?: number };
 export type RoomSnapshot = {
+  seated_elsewhere?: boolean;
   practice?: boolean;
   practiceDeals?: number;
   practiceOvertrick?: number;
@@ -137,10 +138,10 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
   const stats = useGameStats(snapshot.match_id, snapshot.your_player_id);
   const isTurn = !ended && !!snapshot.your_player_id && game?.turn.player_id === snapshot.your_player_id;
   const handAvailable = !ended && !!mine && mine.hand.length > 0 && !game?.finished && !snapshot.round_review;
-  const promptKey = handAvailable && (isTurn || mine?.can_accept_hand)
-    ? `${handDealKey}:${game?.phase}:${isTurn}:${game?.current_trick?.trick_number || deal?.tricks_completed || 0}` : null;
-  const cards = useCallBreakHand({ deal: handDealKey, turn: !reveal && !busy ? promptKey : null,
-    revision: game?.revision ?? 0, hand: mine?.hand ?? [], busy, error, keepCollapsed: stats.open }, onAction);
+  const cards = useHandDrawer(handAvailable && (isTurn || !!mine?.can_accept_hand), stats);
+  function act(command: string, payload?: object) {
+    if (!busy) onAction(command, payload);
+  }
   const header = <><GameTableHeader practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
     drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
     {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
@@ -180,12 +181,12 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
   const last = [...deal.tricks].reverse().find(trick => trick.complete);
   const trick = reveal ? completedTrick : game.current_trick;
   function action(label: string, command: string, payload = {}) {
-    return <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} onPress={() => cards.act(command, payload)} style={[styles.button,gameButtonStyle(colors,command==='CLAIM_REDEAL'?'secondary':'primary',false,busy)]}><ActionCue active={!busy} style={[styles.buttonText,{color:gameControlText(command==='CLAIM_REDEAL'?'secondary':'primary',busy)}]}>{label}</ActionCue></Pressable>;
+    return <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} onPress={() => act(command, payload)} style={[styles.button,gameButtonStyle(colors,command==='CLAIM_REDEAL'?'secondary':'primary',false,busy)]}><ActionCue active={!busy} style={[styles.buttonText,{color:gameControlText(command==='CLAIM_REDEAL'?'secondary':'primary',busy)}]}>{label}</ActionCue></Pressable>;
   }
   const preparation = isTurn && ['AWAITING_SHUFFLE', 'AWAITING_CUT', 'AWAITING_DISTRIBUTION'].includes(game.phase) ? <View testID="callbreak-center-preparation" style={{ gap: 8, alignItems: 'center' }}>
-      {game.phase === 'AWAITING_SHUFFLE' && <FloatingTableAction label={ui("callbreak.shuffle_deck")} disabled={busy} onPress={() => cards.act('SHUFFLE_DECK')} />}
-      {game.phase === 'AWAITING_CUT' && <CutDeckActions disabled={busy || !connectionReady || !social.connected} onCut={() => cards.act('CUT_DECK', {position:26})} onSkip={() => cards.act('SKIP_CUT')}/> }
-      {game.phase === 'AWAITING_DISTRIBUTION' && <FloatingTableAction label={ui("callbreak.deal_cards")} disabled={busy} onPress={() => cards.act('START_DISTRIBUTION')} />}
+      {game.phase === 'AWAITING_SHUFFLE' && <FloatingTableAction label={ui("callbreak.shuffle_deck")} disabled={busy} onPress={() => act('SHUFFLE_DECK')} />}
+      {game.phase === 'AWAITING_CUT' && <CutDeckActions disabled={busy || !connectionReady || !social.connected} onCut={() => act('CUT_DECK', {position:26})} onSkip={() => act('SKIP_CUT')}/> }
+      {game.phase === 'AWAITING_DISTRIBUTION' && <FloatingTableAction label={ui("callbreak.deal_cards")} disabled={busy} onPress={() => act('START_DISTRIBUTION')} />}
     </View> : null;
   const showDealerNotice=game.phase==='AWAITING_SHUFFLE'&&deal.deal_number===1&&game.dealer_selection?.complete;
   return <View style={styles.page}>
@@ -195,7 +196,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
     <View style={[styles.workspace, wide && styles.wideBody]}>
     <View style={[styles.playColumn, wide && { alignSelf: 'stretch' }, handAvailable && { paddingBottom: collapsedHandHeight }]}>
     <View style={styles.body}>
-    <GameStats snapshot={snapshot} open={stats.open} onOpen={() => { cards.collapse(); stats.show(); }} onClose={stats.close}>
+    <GameStats snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}>
     <FittedGameTable testID="callbreak-play-viewport" onSize={(width,height)=>{setTableWidth(width);setTableHeight(height);}} contentStyle={{alignItems:'center',paddingBottom:12}}><View style={{ width }}>
     {!!(error || snapshot.error) && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error || (snapshot.error ? playerError(snapshot.error) : ''), 'feedback')}</Text>}
     <CardTable liveWins={!ended && snapshot.status === 'playing' && game.phase === 'PLAYING' && !game.finished && !snapshot.round_review} height={tableHeight - 12} detailedStats centerStatus={<><Text numberOfLines={2} style={[styles.meta, { textAlign: 'center' }]}>{ui('callbreak.summary_round', { round: deal.deal_number, total: snapshot.practiceDeals ?? 5 })}{'\n'}{ui('callbreak.summary_hand', { hand: trick?.trick_number ?? Math.min(deal.tricks_completed + 1, deal.tricks_required), total: deal.tricks_required })}</Text><Text accessibilityLiveRegion="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{game.turn.player_id ? ui('common.player_s_turn', { player: playerName(game.turn.player_id) }) : ui('callbreak.current_trick')}</Text></>} showScores={game.phase === 'BIDDING' || game.phase === 'PLAYING'} compact={mobile && screenHeight < 760} centerControl={ended ? endedNotice : preparation || showDealerNotice ? <View style={{gap:8,alignItems:'center'}}>
@@ -230,17 +231,17 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
     </View>}
     {handAvailable && <MobileGameHand draggingCard={draggingCard} cue={gameAttention(snapshot)} fitContent docked overlay onCollapsedHeight={cards.open ? undefined : setCollapsedHandHeight} desktopDrawer mobile={mobile} game="callbreak" keepMounted cardCount={mine?.hand.length || 0}
       idleLabel={!isTurn && game.turn.player_id != null ? ui("common.player_s_turn", {player: playerName(game.turn.player_id)}) : undefined}
-      open={cards.open} onToggle={() => { stats.close(); cards.toggle(); }} myTurn={isTurn}
+      open={cards.open} onToggle={cards.toggle} myTurn={isTurn}
       attention={isTurn || !!mine?.can_accept_hand || !!mine?.can_claim_redeal}
       attentionText={mine?.can_accept_hand || mine?.can_claim_redeal ? ui("callbreak.review_your_cards_accept_or_request_redeal") : isTurn ? game.phase === 'BIDDING' ? ui("callbreak.make_your_call") : ui("callbreak.play_a_card") : ui("common.your_cards_count", {count: mine?.hand.length || 0})}>
     <View testID="callbreak-hand-dock" style={[styles.handDock, mobile && { backgroundColor: 'transparent', borderTopWidth: 0, paddingHorizontal: 4 }]} >
     <View style={{paddingBottom:6}}><CallBreakSummary compact dense={screenHeight<680} snapshot={{...snapshot,game:{...game,current_trick:trick??null}}}/></View>
     {game.phase === 'PLAYING' && !deal.tricks.some(trick => trick.complete || trick.plays.length) && !game.current_trick?.plays.length && <Text accessibilityLiveRegion="polite" style={styles.status}>{ui("callbreak.bidding_complete_message", { "message": isTurn ? ui("callbreak.you_lead_first") : ui("common.leads_first", {player: playerName(game.turn.player_id!)}) })}</Text>}
     {mine && <PlayerHand sending={requestBusy && game.phase === 'PLAYING'} controls={<>
-      {game.phase === 'BIDDING' && <LiveBidPrompt compact key={`${snapshot.match_id}-${deal.deal_number}-${deal.attempt}`} snapshot={snapshot} revealed={revealedDeal === handDealKey} busy={busy} onAction={cards.act} />}
+      {game.phase === 'BIDDING' && <LiveBidPrompt compact key={`${snapshot.match_id}-${deal.deal_number}-${deal.attempt}`} snapshot={snapshot} revealed={revealedDeal === handDealKey} busy={busy} onAction={act} />}
       {(mine.can_accept_hand || mine.can_claim_redeal) && <View style={[styles.actions,{paddingVertical:0}]}>{mine.can_accept_hand && action(ui("callbreak.accept_hand"), 'ACCEPT_HAND')}{mine.can_claim_redeal && action(ui("callbreak.request_redeal"), 'CLAIM_REDEAL')}</View>}
     </>} onDragChange={setDraggingCard} compactControls turnKey={`${game.phase}:${game.turn.player_id}:${game.current_trick?.trick_number}`} view={handView} onViewChange={setHandView} dealKey={handDealKey} onRevealComplete={setRevealedDeal} hand={mine.hand} legalCards={mine.legal_cards}
-      canPlay={!reveal && !busy && isTurn && game.phase === 'PLAYING'} onPlay={card => cards.act('PLAY_CARD', { card })} />}
+      canPlay={!reveal && !busy && isTurn && game.phase === 'PLAYING'} onPlay={card => act('PLAY_CARD', { card })} />}
     {!!error && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error, 'feedback')}</Text>}
     </View></MobileGameHand>}
 

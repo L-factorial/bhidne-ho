@@ -38,7 +38,7 @@ const site = process.env.TEST_WEB_URL;
       assert.equal(await pending.evaluate((el) => getComputedStyle(el).borderTopStyle), 'dotted');
       await click('Lock bid ' + card);
       if (mode === 'practice') {
-        await id('hatterika-tray').waitFor({ state: 'detached' });
+        await id('hatterika-tray').getByTestId('hatterika-tray-back').first().waitFor();
         assert.ok((await id('hatterika-slot-empty').count()) > 0);
         assert.equal(await id('hatterika-slot-revealed').count(), 0);
       }
@@ -59,6 +59,7 @@ const site = process.env.TEST_WEB_URL;
       const flight = await board.getByTestId('hatterika-flight').elementHandle();
       if (process.env.SCREENSHOT_DIR)
         await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-' + mode + '.png' });
+      await id('hand-attention-expanded').click();
       await id('hand-attention-collapsed').waitFor();
       assert.equal(await flight.evaluate((node) => node.isConnected), false);
       const cardBox = await board.getByTestId('hatterika-score-card').boundingBox();
@@ -101,6 +102,8 @@ const site = process.env.TEST_WEB_URL;
           await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-pending.png' });
         assert.equal(await id('hatterika-slot-revealed').count(), 0);
       }
+      const names = (await save()).roster.slice(0, 3).map(bot => bot.name);
+      for (const name of names) await page.getByText(name, { exact: true }).first().waitFor();
       // Force two matching bot bids while the local player wins +4, then show +1.
       await page.evaluate(() => {
         const key = 'bhidne.practice.v1.guest.hatterika';
@@ -122,7 +125,8 @@ const site = process.env.TEST_WEB_URL;
       assert.equal(await id('hatterika-slot-empty').count(), 4);
       assert.equal(await id('hatterika-score-card').innerText(), '+1');
       assert.equal((await save()).table.players[0].points, 4);
-      await id('practice-open-exit').click();
+      await id('table-leave').click();
+      assert.equal(await id('practice-exit').innerText(), 'Save and exit');
       await id('practice-exit-dialog').waitFor();
       await page.waitForTimeout(1400);
       assert.equal(await id('hatterika-slot-empty').count(), 4);

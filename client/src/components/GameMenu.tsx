@@ -69,7 +69,12 @@ export function GameMenu({ snapshot, close, rules, rulesConfig, history, poke, c
     {row(ui("common.back_to_room"), () => open(back), false, undefined, undefined, 'arrow-back-outline')}
     </>}
     {!snapshot.practice && !snapshot.public_play && <View style={{ marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderColor: colors.borderSubtle }}>
-      <View style={{ paddingTop: 8 }}>{ended ? <>{row(snapshot.game_type === 'flush' ? ui("rooms.end_table") : ui("rooms.end_game"), () => {}, true)}{row(ui("rooms.leave_table"), () => {}, true)}</> : <>{leaveControl}{endControl || <View>{row(ui("rooms.end_game"), () => {}, true, undefined, undefined, "stop-circle-outline")}<Text style={{ color: colors.textMuted, fontFamily: fonts.body, fontSize: 13, paddingHorizontal: 8, paddingBottom: 12 }}>{ui("rooms.only_creator_can_end")}</Text></View>}</>}</View>
+      <View style={{ paddingTop: 8 }}>
+        {ended ? <>
+          {snapshot.is_creator && row(snapshot.game_type === 'flush' ? ui("rooms.end_table") : ui("rooms.end_game"), () => {}, true)}
+          {row(ui("rooms.leave_table"), () => {}, true)}
+        </> : <>{leaveControl}{snapshot.is_creator && endControl}</>}
+      </View>
     </View>}
   </>;
 }

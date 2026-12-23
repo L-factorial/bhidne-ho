@@ -11,10 +11,14 @@ export type PublicHatterikaTable = import('../hatterika/table').Table & {
 type PublicState = {
   hatterika?: PublicHatterikaTable;
   status: 'idle'|'queued'|'offered'|'confirmed'|'cooldown'|'starting'|'playing'|'finished'|'abandoned';
+  seated_elsewhere?: boolean;
   waiting?: Partial<Record<PublicGame, number>>;
   nickname?: string; game?: PublicGame; request_id?: string; offer_id?: string; seconds?: number;
   size?: number; confirmed?: number; position?: number; match_id?: string; snapshot?: RoomSnapshot;
 };
+
+export type JoinFailure = 'rooms.public_nickname_invalid' | 'rooms.public_join_conflict' |
+  'common.session_ended' | 'rooms.public_join_denied' | 'rooms.public_join_busy' | 'rooms.public_join_unknown';
 
 export function publicRequestId() {
   // Non-secret retry identifier. Authentication comes from the session.
@@ -32,26 +36,48 @@ export function usePublicPlay(session: Session, viewing: boolean) {
   const [rejected, setRejected] = useState(false);
   const [expires, setExpires] = useState(0);
   const running = useRef<{controller: AbortController; write: boolean} | null>(null);
-  const send = useCallback(async (operation = '', body?: object) => {
+  const send = useCallback(async (operation = '', body?: object): Promise<JoinFailure | undefined> => {
     if (running.current?.write || (running.current && !operation)) return;
     running.current?.controller.abort();
     const controller = new AbortController();
     running.current = {controller, write: !!operation};
     if (operation) { setBusy(true); setRejected(false); }
-    try {
-      const result = await sharedRequest<PublicState>('/distributed/public-play' + (operation ? '/' + operation : ''),
-        session, body, controller.signal);
-      if (controller.signal.aborted) return;
+    const path = '/distributed/public-play';
+    const apply = (result: PublicState) => {
       if (!result?.status) throw Error();
       update(result);
       setExpires(Date.now() + (result.seconds ?? 0)*1000);
       setError(false);
+    };
+    try {
+      const result = await sharedRequest<PublicState>(path + (operation ? '/' + operation : ''),
+        session, body, controller.signal);
+      if (controller.signal.aborted) return;
+      apply(result);
+      if (operation === 'join' && result.status === 'idle') return 'rooms.public_join_busy';
     } catch (reason) {
-      if (!controller.signal.aborted) {
-        if (operation === 'join') return reason instanceof ApiError && reason.status === 422 ? 'invalid' as const : 'failed' as const;
-        if (operation) setRejected(true);
-        else setError(true);
+      if (controller.signal.aborted) return;
+      if (operation === 'join') {
+        const status = reason instanceof ApiError ? reason.status : undefined;
+        if (status === 422) return 'rooms.public_nickname_invalid';
+        if (status === 401) return 'common.session_ended';
+        if (status === 403) return 'rooms.public_join_denied';
+        if (status === 429) return 'rooms.public_join_busy';
+        // A lost reply can follow a committed join. Check once without submitting another join request.
+        try {
+          const latest = await sharedRequest<PublicState>(path, session, undefined, controller.signal);
+          if (controller.signal.aborted) return;
+          apply(latest);
+          if (latest.status !== 'idle') return;
+        } catch (refreshError) {
+          if (controller.signal.aborted) return;
+          if (refreshError instanceof ApiError && refreshError.status === 401) return 'common.session_ended';
+          return 'rooms.public_join_unknown';
+        }
+        return status === 409 ? 'rooms.public_join_conflict' : 'rooms.public_join_busy';
       }
+      if (operation) setRejected(true);
+      else setError(true);
     } finally {
       if (running.current?.controller === controller) {
         running.current = null;

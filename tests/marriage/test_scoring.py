@@ -13,7 +13,10 @@ def card(rank, pack=0, suit=Suit.HEARTS):
     return PhysicalCard.standard(suit, Rank(rank), pack)
 
 
-def score(hand, rules=ScoringRules(initial_tunnela_declaration=False), seen=True, melds=()):
+HOUSE = replace(SCORING_PRESETS['house'], initial_tunnela_declaration=False)
+
+
+def score(hand, rules=HOUSE, seen=True, melds=()):
     player = PlayerState('a', tuple(hand), shown_melds=melds,
                          committed_card_ids=frozenset(i for m in melds for i in m.card_ids), has_seen_maal=seen)
     return score_items(player, maal_view(card(8, 2), MarriageRules()), rules)
@@ -24,7 +27,7 @@ def test_best_disjoint_marriages_duplicates_and_man():
     items = score(hand)
     assert [(i.label, i.count, i.points) for i in items] == [('Marriage', 2, 25), ('Man', 1, 2)]
     # If custom marriage totals are lower, individual Maal must win instead.
-    items = score(hand, replace(ScoringRules(), marriage=(0, 0, 0)))
+    items = score(hand, replace(HOUSE, marriage=(0, 0, 0)))
     assert sum(i.points for i in items) == 20
     assert all(i.label != 'Marriage' for i in items)
     assert sum(i.points for i in score(hand, SCORING_PRESETS['simple'])) == 16
@@ -35,10 +38,10 @@ def test_tunnela_scope_eligibility_and_additive_bonus():
     meld = Meld(MeldType.TUNNELA, tuple(c.card_id for c in hand))
     assert sum(i.points for i in score(hand)) == 10
     assert sum(i.points for i in score(hand, melds=(meld,))) == 15
-    assert sum(i.points for i in score(hand, replace(ScoringRules(initial_tunnela_declaration=False), tunnela_scope='hand'))) == 15
-    assert sum(i.points for i in score(hand, replace(ScoringRules(initial_tunnela_declaration=False), tunnela_scope='off'), melds=(meld,))) == 10
+    assert sum(i.points for i in score(hand, replace(HOUSE, tunnela_scope='hand'))) == 15
+    assert sum(i.points for i in score(hand, replace(HOUSE, tunnela_scope='off'), melds=(meld,))) == 10
     assert score(hand, seen=False, melds=(meld,)) == ()
-    assert sum(i.points for i in score(hand, replace(ScoringRules(initial_tunnela_declaration=False), maal_requires_seen=False), seen=False, melds=(meld,))) == 15
+    assert sum(i.points for i in score(hand, replace(HOUSE, maal_requires_seen=False), seen=False, melds=(meld,))) == 15
 
 
 @pytest.mark.parametrize('count', [2, 3, 4, 5])
@@ -81,7 +84,7 @@ def test_invalid_rules_rejected(value):
 
 def test_score_evidence_uses_owned_disjoint_cards_except_additive_tunnela():
     hand = [card(r, p) for r in (7, 8, 9) for p in (0, 1, 2)] + [PhysicalCard.man(0)]
-    items = score(hand, replace(ScoringRules(initial_tunnela_declaration=False), tunnela_scope='hand'))
+    items = score(hand, replace(HOUSE, tunnela_scope='hand'))
     owned = {c.card_id for c in hand}
     base_ids = [i for item in items if item.label != 'Tunnela bonus' for i in item.card_ids]
     assert len(base_ids) == len(set(base_ids))
@@ -91,7 +94,7 @@ def test_score_evidence_uses_owned_disjoint_cards_except_additive_tunnela():
         assert len(item.card_ids) == item.count * (3 if item.label in ('Marriage', 'Tunnela bonus') else 1)
     assert score(hand, seen=False) == ()
     # Favor individual Maal; those witnesses must also use each physical card once.
-    individual = score(hand, replace(ScoringRules(), marriage=(0, 0, 0), tunnela_scope='off'))
+    individual = score(hand, replace(HOUSE, marriage=(0, 0, 0), tunnela_scope='off'))
     assert {i for item in individual for i in item.card_ids} == owned
     assert len([i for item in individual for i in item.card_ids]) == len(owned)
 
@@ -129,7 +132,7 @@ def test_alter_excludes_opposite_colour_and_neighbours_and_preserves_old_rules()
 
 def test_alter_tunnela_bonus_is_additive_and_settlement_stays_zero_sum():
     held = tuple(card(8, p, Suit.DIAMONDS) for p in range(3))
-    rules = replace(ScoringRules(initial_tunnela_declaration=False), tunnela_scope='hand')
+    rules = replace(HOUSE, tunnela_scope='hand')
     items = score(held, rules)
     assert [(i.label, i.points) for i in items] == [('Alter', 3), ('Tunnela bonus', 5)]
     engine = MarriageGameEngine(('a', 'b'), rules=MarriageRules(scoring=rules))
@@ -138,3 +141,27 @@ def test_alter_tunnela_bonus_is_additive_and_settlement_stays_zero_sum():
     result = calculate_scores(state)
     assert result.total_maal == 8
     assert sum(p.net_points for p in result.players) == 0
+
+def test_standard_four_player_settlement():
+    game = MarriageGameEngine(('a', 'b', 'c', 'd'))
+    players = (
+        PlayerState('a', (card(7), card(8), card(9)), has_seen_maal=True),
+        PlayerState('b', (card(8, 1), card(7, 1)), has_seen_maal=True),
+        PlayerState('c', (card(9, 1), card(8, 0, Suit.DIAMONDS)), has_seen_maal=True),
+        PlayerState('d', (card(7, 2), PhysicalCard.man(0)), has_seen_maal=False),
+    )
+    result = calculate_scores(replace(game.get_state(), status=GameStatus.FINISHED,
+                                      winner='a', tiplu=card(8, 2), players=players))
+    assert result.total_maal == 18
+    assert [p.maal_points for p in result.players] == [10, 5, 3, 0]
+    assert [p.maal_net for p in result.players] == [22, 2, -6, -18]
+    assert [p.winner_payment for p in result.players] == [16, -3, -3, -10]
+    assert [p.net_points for p in result.players] == [38, -1, -9, -28]
+    assert sum(p.net_points for p in result.players) == 0
+
+
+def test_standard_scoring_counts_each_marriage_once_and_ordinary_maal_at_one():
+    hand = [card(r, p) for r in (7, 8, 9) for p in (0, 1)] + [PhysicalCard.man(0)]
+    items = score(hand, ScoringRules())
+    assert [(i.label, i.points) for i in items] == [('Marriage', 20), ('Man', 1)]
+    assert ScoringRules().dublee_win_bonus == ScoringRules().tunnela_bonus == 0

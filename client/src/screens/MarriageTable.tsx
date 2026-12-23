@@ -1,3 +1,4 @@
+import { useHandDrawer } from '../multiplayer/handDrawer';
 import {gameControlStyle as gameButtonStyle,gameControlText} from '../gameControls';
 import {ActivityLine} from '../components/ActivityLine';
 import {gameRequestFeedback} from '../multiplayer/gameRequestFeedback';
@@ -26,7 +27,7 @@ import { EndedTableNotice } from '../components/EndedTableNotice';
 import { GameMenu, GameMenuMetadata } from '../components/GameMenu';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { MarriageHandSheet } from '../components/MarriageHandSheet';
-import { marriageDecision, marriageHandSnap, type HandSnap } from '../multiplayer/marriageWorkspace';
+import { marriageDecision, marriageHandSnap } from '../multiplayer/marriageWorkspace';
 import { TableStartCue } from '../components/TableStartCue';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {Pressable, ScrollView, StyleSheet, Text as TabText, View, useWindowDimensions} from 'react-native';
@@ -130,17 +131,11 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
     tunnela:localTunnela.key===detectionKey&&localTunnela.ready,
   });
   useEffect(()=>{if(own?.route && own.route!=='unqualified'){setPreview(false);}},[own?.route]);
-  const [snap, setSnap] = useState<HandSnap>(() => marriageHandSnap(decision));
-  // Only a new decision changes the sheet; polling, selecting and showing melds do not.
+  const tray = useHandDrawer(marriageHandSnap(decision) === 'expanded', stats);
+  const snap = tray.open ? 'expanded' : 'collapsed';
   useEffect(() => {
-    setSnap(stats.open ? 'collapsed' : preview || finishPreview ? 'expanded' : marriageHandSnap(decision));
     setSelected([]);
   }, [decision, snapshot.match_id, mine?.player_id]);
-  const cards = {
-    open: snap !== 'collapsed',
-    setOpen: (open: boolean) => setSnap(open ? 'expanded' : 'collapsed'),
-    act: onAction,
-  };
   useEffect(() => { if (!activeGame || hidden || !allRevealed) setFinishPreview(false); }, [activeGame, hidden, allRevealed]);
   useEffect(() => { setFinishPreview(false); setPreview(false); }, [snapshot.match_id, mine?.player_id]);
   function button(label: string, action: () => void, disabled = false, chosen = false, primary = false, compact = false) {
@@ -210,12 +205,9 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   const discardFooter = selectedCard && <>
     {!!error && <Text activity accessibilityRole="alert" style={[s.small, { color: colors.danger }]}>{uiLabel(error, 'feedback')}</Text>}
     <Pressable testID="marriage-discard-action" accessibilityRole="button" accessibilityLabel={ui("marriage.discard_card", { "card": physicalLabel(selectedCard.card_id) })}
-      disabled={!canDiscard} accessibilityState={{ disabled: !canDiscard }} onPress={() => cards.act('DISCARD_CARD', { card_id: selectedCard.card_id })}
+      disabled={!canDiscard} accessibilityState={{ disabled: !canDiscard }} onPress={() => onAction('DISCARD_CARD', { card_id: selectedCard.card_id })}
       style={({ pressed }) => [s.button, gameButtonStyle(colors,'primary',pressed,!canDiscard), !canDiscard && s.disabled]}><Text activity style={[s.buttonText, { color: gameControlText('primary') }]}>{busy ? ui("social.sending") : ui("marriage.discard_card", { "card": marriageFace(selectedCard) })}</Text></Pressable>
   </>;
-  useEffect(() => {
-    if (!stats.open && error && !busy && selectedCard && decision === 'DISCARD_REQUIRED') setSnap('expanded');
-  }, [error, busy, selectedCard?.card_id, decision]);
   const recordedDeclarations = own?.shown_melds.length && (own.route==='normal'||own.route==='dublee') ? <View testID="marriage-recorded-declarations" style={[s.row,{minWidth:0,flex:1,alignItems:'stretch',flexWrap:'nowrap'}]}>
     {own?.route==='normal' && !!own.shown_melds.length && button(ui('marriage.view_shown_sequence'),()=>setShownSection('sequence'),false,false,false,true)}
     {own?.route==='dublee' && !!own.shown_melds.length && button(ui('marriage.view_shown_dublee'),()=>setShownSection('dublee'),false,false,false,true)}
@@ -249,7 +241,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
       {button(ui('common.continue'), () => setSeenMaal(maalKey), flippedMaal !== maalKey)}
     </RoomSheet>
     <View testID="marriage-play-area" style={[s.playArea, mine && (activeGame || snapshot.status==='finished') && { paddingBottom: collapsedHandHeight + 12 }]}>
-      <GameStats onToolbarHeight={setToolbarHeight} snapshot={snapshot} open={stats.open} onOpen={() => { setSnap('collapsed'); stats.show(); }} onClose={stats.close}>
+      <GameStats onToolbarHeight={setToolbarHeight} snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}>
       {ended && !pub ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>{endedNotice}</View> : !pub ? <FittedGameTable testID="marriage-waiting-viewport">
         <PreGameTable fill snapshot={snapshot}>{startCue}</PreGameTable>
       </FittedGameTable> : <>
@@ -257,7 +249,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
           <View style={s.main}>
             <View style={s.table}>
               {snapshot.status!=='finished' && <MarriageAnnouncements key={snapshot.match_id} snapshot={snapshot} suspended={stats.open} />}
-              <FittedGameTable testID="marriage-play-viewport"><MarriageCardArea snapshot={snapshot} maalFaceUp={flippedMaal === maalKey} onToggleMaal={() => setFlippedMaal(value => value === maalKey ? '' : maalKey)} onResult={() => setDetails("points")} handAnchor={handAnchor} canAct={!busy && social.connected && activeGame} onAction={cards.act} onPoke={snapshot.public_play || activeGame || ended ? undefined : setPoke} /></FittedGameTable>
+              <FittedGameTable testID="marriage-play-viewport"><MarriageCardArea snapshot={snapshot} maalFaceUp={flippedMaal === maalKey} onToggleMaal={() => setFlippedMaal(value => value === maalKey ? '' : maalKey)} onResult={() => setDetails("points")} handAnchor={handAnchor} canAct={!busy && social.connected && activeGame} onAction={onAction} onPoke={snapshot.public_play || activeGame || ended ? undefined : setPoke} /></FittedGameTable>
               {!isTurn && turnPrompt && <View style={{position:'absolute',bottom:8,left:0,right:0,alignItems:'center'}}>{turnPrompt}</View>}
               {ended && <View testID="ended-table-overlay" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', zIndex: 70 }}>{endedNotice}</View>}
 
@@ -270,24 +262,21 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
       </GameStats>
     </View>
     {!ended && snapshot.your_player_id && !(pub && mine && activeGame) && (snapshot.status==='finished'?<View style={{position:'absolute',bottom:0,left:0,right:0}}><WaitingHandArea/></View>:<WaitingHandArea/>)}
-    {pub && mine && activeGame && <MarriageHandSheet toolbarHeight={toolbarHeight} preview={!!preview || !!finishPreview} onCollapsedHeight={setCollapsedHandHeight} draggingCard={draggingCard} cue={handCue} cardCount={hand.length} anchor={handAnchor} mobile={mobile} snap={stats.open ? 'collapsed' : snap} onSnap={next => { if (next !== 'collapsed') stats.close(); setSnap(next); }} statusText={declaring?ui('common.attention_turn'):isTurn&&handCue?`${ui('common.attention_turn')} — ${ui(decision==='DRAW_REQUIRED'?'common.attention_draw':decision==='DISCARD_REQUIRED'?'marriage.discard_action':handCue.detail)}`:ui('common.player_s_turn',{player:name(pub.current_player_id)})} instruction={turnInstruction} attention={declaring || isTurn && !declarationsPending} header={mobileHandHeader} footer={own?.folded || preview || finishPreview ? null : discardFooter}>
+    {pub && mine && activeGame && <MarriageHandSheet toolbarHeight={toolbarHeight} preview={!!preview || !!finishPreview} onCollapsedHeight={setCollapsedHandHeight} draggingCard={draggingCard} cue={handCue} cardCount={hand.length} anchor={handAnchor} mobile={mobile} snap={snap} onSnap={tray.toggle} statusText={declaring?ui('common.attention_turn'):isTurn&&handCue?`${ui('common.attention_turn')} — ${ui(decision==='DRAW_REQUIRED'?'common.attention_draw':decision==='DISCARD_REQUIRED'?'marriage.discard_action':handCue.detail)}`:ui('common.player_s_turn',{player:name(pub.current_player_id)})} instruction={turnInstruction} attention={declaring || isTurn && !declarationsPending} header={mobileHandHeader} footer={own?.folded || preview || finishPreview ? null : discardFooter}>
     <View testID="marriage-hand-dock" style={[s.handDock, mobile && { backgroundColor: 'transparent', borderTopWidth: 0, padding: 4 }]}>
         {(!mobile || snap === 'expanded') && <View testID="marriage-hand-draw" style={s.drawSection}>
           {(['discard', 'stock'] as const).map(source => {
             const allowed = canDrawFrom(source);
             const label = source === 'discard' ? ui("marriage.tap_to_take_from_discard") : ui("marriage.tap_to_take_from_deck");
             const card = pub.top_discard;
-            return <View key={source} style={s.drawSource}>
-              <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled: !allowed}}
-                disabled={!allowed} onPress={() => cards.act('DRAW_CARD', {source})}
-                style={[s.card, {width:58,height:84}, source === 'stock' && s.cardBack, !allowed && s.disabled]}>
+            return <Pressable key={source} style={s.drawSource} accessibilityRole="button" accessibilityLabel={label}
+              accessibilityState={{disabled: !allowed}} disabled={!allowed} onPress={() => onAction('DRAW_CARD', {source})}>
+              <View style={[s.card, {width:58,height:84}, source === 'stock' && s.cardBack, !allowed && s.disabled]}>
                 {source === 'stock' ? <MarriageCardBack/> : card ? <CompactCardFace rank={card.rank} suit={card.suit} joker={card.rank === null}/> : <Text style={s.face}>—</Text>}
                 <TurnGlow active={allowed} radius={7}/>
-              </Pressable>
+              </View>
               <Text style={s.small}>{source === 'discard' ? ui("marriage.discard_pile") : ui("marriage.deck_count", { "count": pub.stock_count })}</Text>
-
-
-            </View>;
+            </Pressable>;
           })}
           <View style={s.drawSource}>
             <Pressable testID="marriage-hand-maal" accessibilityRole="button" accessibilityLabel={ui(pub.maal_selected===false?'marriage.maal_empty':flippedMaal===maalKey?'marriage.tap_to_hide_the_maal':'marriage.tap_to_see_the_maal')}

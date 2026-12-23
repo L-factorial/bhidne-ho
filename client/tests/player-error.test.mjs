@@ -32,7 +32,8 @@ test('actionable rules and structured conflicts survive sanitization', () => {
   assert.equal(playerError(Error('Bet must be a whole number at least the current minimum.')),
     'Bet must be a whole number at least the current minimum.');
   const error = new ApiError(409, 'internal detail', {code:'PLAYER_ALREADY_AT_TABLE',match_id:'private-id'});
-  assert.equal(playerError(error), 'Leave your current table before joining another one.');
+  assert.equal(playerError(error), 'Leave your current table or end the game before joining another one.');
+  assert.equal(playerError('Leave your current table before joining another one.'), playerError(error));
   assert.equal(error.detail.match_id, 'private-id');
   assert.match(playerError(Error('Username is already taken')), /choose another/);
 });

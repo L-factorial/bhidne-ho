@@ -135,6 +135,7 @@ class TestGameService(GameTableLifecycle, RuleProposals):
         self.tables: dict[str, dict[str, HostedGame]] = {}
         self.table_created_at: dict[str, float] = {}
         self._catalog_lock = asyncio.Lock()
+        self.hatterika = None
         self._random = SystemRandom()
         self.instance_id = uuid4().hex
         self._offer_tasks: dict[str, asyncio.Task] = {}
@@ -171,7 +172,10 @@ class TestGameService(GameTableLifecycle, RuleProposals):
                     return game
         return None
 
-    def _ensure_available(self, user_id, game=None, room_id=None):
+    async def _ensure_available(self, user_id, game=None, room_id=None):
+        if self.hatterika and await self.hatterika.occupied(user_id, table_id=game.table.table_id if game else None):
+            raise HTTPException(409, {"code": "PLAYER_ALREADY_AT_TABLE",
+                "detail": "Leave your current table before joining another one."})
         room_id = game.room_id if game else room_id
         occupied = self._occupied_game(user_id, room_id, excluding=game)
         if occupied:
@@ -392,18 +396,27 @@ class TestGameService(GameTableLifecycle, RuleProposals):
         if game.flush_target:
             adapter = game.flush_target.adapter
             public = adapter.snapshot()["view"]
+            events = adapter.public_events()
             result["flush"] = {"public": public, "private": adapter.snapshot(str(seat))["view"] if str(seat) in adapter.seat_ids and user_id in game.users else None,
-                "bets": [event for event in adapter.public_events() if event["revision"] >= adapter.checkpoint().get_state().round_start_revision and event["kind"] in ("BET_PLACED", "SHOW_REQUESTED", "SIDE_SHOW_REQUESTED", "SIDE_SHOW_RESOLVED")]}
+                "bets": [event for event in events if event["revision"] >= adapter.checkpoint().get_state().round_start_revision and event["kind"] in ("BET_PLACED", "SHOW_REQUESTED", "SIDE_SHOW_REQUESTED", "SIDE_SHOW_RESOLVED")]}
             result["flush"]["folds"] = [{"sequence": event["sequence"], "revision": event["revision"],
                 "player_id": event["player_id"] if event["kind"] == "PLAYER_FOLDED" else event["loser_player_id"]}
-                for event in adapter.public_events() if event["revision"] >= adapter.checkpoint().get_state().round_start_revision
+                for event in events if event["revision"] >= adapter.checkpoint().get_state().round_start_revision
                 and event["kind"] in ("PLAYER_FOLDED", "SIDE_SHOW_RESOLVED")]
-            result["flush"]["side_show_events"] = [event for event in adapter.public_events()
+            result["flush"]["side_show_events"] = [event for event in events
                 if event["revision"] >= adapter.checkpoint().get_state().round_start_revision
                 and event["kind"] in ("SIDE_SHOW_REQUESTED", "SIDE_SHOW_ACCEPTED", "SIDE_SHOW_DECLINED", "SIDE_SHOW_RESOLVED")]
             result["flush"]["participants"] = [{"player_id": str(s), "display_name": self.profiles.name(u, s) if self.profiles else f"Player {s}"} for u, s in game.flush_seats.items()]
-            result["flush"]["history"] = flush_action_history(adapter.public_events())
+            result["flush"]["history"] = flush_action_history(events)
             settlement = public["settlement"]
+            if not settlement and public["round_number"] > 1:
+                # A viewer can receive the next deal before seeing the finished
+                # round. Only replay the last publicly shown hands, never holdings.
+                finished = next((event for event in reversed(events) if event["kind"] == "ROUND_FINISHED"), None)
+                if finished:
+                    result["flush"]["previous_shown_hands"] = [
+                        {"player_id": seat_id, "cards": cards} for seat_id, cards in finished["shown_hands"]
+                    ]
             result["game"] = {"revision": adapter.revision, "phase": public["status"].upper(),
                 "finished": game.finished, "winners": [int(p) for p in settlement["winner_ids"]] if settlement else [],
                 "turn": {"player_id": int(public["current_player_id"]) if public["current_player_id"] else None},
@@ -450,7 +463,11 @@ class TestGameService(GameTableLifecycle, RuleProposals):
             await self._member(room_id, user_id, game)
             await self._advance_table(game)
             await self._try_record_completed_ledger(game)
-            return self._snapshot(game, user_id)
+            result = self._snapshot(game, user_id)
+            if user_id not in game.table.seats(game) and (self._occupied_game(user_id, excluding=game)
+                    or (self.hatterika and await self.hatterika.occupied(user_id, table_id=game.table.table_id))):
+                result['seated_elsewhere'] = True
+            return result
 
     async def retry_completed_ledgers(self, room_id):
         """Retry completed projections even after clients have left the game screen."""
@@ -484,7 +501,7 @@ class TestGameService(GameTableLifecycle, RuleProposals):
                 occupied.ended = True
                 occupied.table.phase = 'ENDED'
             else:
-                self._ensure_available(user_id, room_id=room_id)
+                await self._ensure_available(user_id, room_id=room_id)
             normalized = " ".join(name.split())
             if name == 'Table':
                 from app.multiplayer.table_creation import available_table_name, DEFAULT_MAX_OPEN_TABLES
@@ -679,7 +696,7 @@ class TestGameService(GameTableLifecycle, RuleProposals):
                     reject('GAME_LOCKED', 'The roster is closed. You can join the waitlist.')
                 if sum(u is not None for u in game.table.seats(game)) >= game.capacity:
                     reject('GAME_FULL', 'The game is full. You can join the waitlist.')
-                self._ensure_available(user_id, game)
+                await self._ensure_available(user_id, game)
                 from app.durable_games.seating import join_position
                 invitations = [i for i in self.table_invitations.values() if i['match_id'] == match_id]
                 detail = join_position(self, game, user_id, invitations)

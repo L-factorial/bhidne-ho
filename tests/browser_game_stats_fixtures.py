@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path.cwd()));sys.path.insert(0,str(Path.cwd()/'tests'))
 from test_hosted_checkpoints import make_host,start,action,engine_state
 from callbreak import GameQuery
+from flush.queries import player_view as flush_view
 out=Path(os.environ.get('FIXTURE_DIR', '/private/tmp/bhidne-stats-fixtures'));out.mkdir(parents=True,exist_ok=True)
 async def main():
  for kind,count in [('callbreak',4),('callbreak',5),*[('marriage',n) for n in range(2,7)],*[('flush',n) for n in range(2,6)]]:
@@ -37,7 +38,9 @@ async def main():
     for _ in range(8):
      s=engine_state(game)
      if s.players[s.current_seat].visibility.value=='blind':await action(host,game,'SEE_CARDS')
-     await action(host,game,'BET',{'amount':20})
+     s=engine_state(game)
+     amount=flush_view(s,s.config.player_ids[s.current_seat]).actions.required_bet
+     await action(host,game,'BET',{'amount':amount})
    snap=await host.snapshot('room','u0')
    for p in snap['players']:p['display_name']='Player '+str(p['player_id']);p['connected']=True
    if kind=='flush':

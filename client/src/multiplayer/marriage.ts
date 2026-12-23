@@ -11,6 +11,14 @@ export type MarriageScores = { winner: string; rules: MarriageScoringRules; tota
 export type MarriageCard = { card_id: string; card_type: 'standard' | 'man'; rank: number | null; suit: string | null; deck_index: number | null };
 export type MarriageMeld = { meld_type: 'pure_sequence' | 'tunnela' | 'dublee'; card_ids: string[] };
 export type MarriageWinningMeld = { meld_type: MarriageMeld['meld_type'] | 'sequence' | 'set'; card_ids: string[] };
+export function finalWinningGroups(shown: MarriageMeld[], groups: MarriageWinningMeld[]) {
+  // Physical IDs distinguish identical faces from different decks.
+  return groups.filter(group => !shown.some(previous =>
+    previous.card_ids.length === group.card_ids.length &&
+    previous.card_ids.every(id => group.card_ids.includes(id))
+  ));
+}
+
 export type MarriageNormalFinish = { melds: MarriageWinningMeld[]; discard_card_id: string };
 export type MarriageActions = { kinds: string[]; drawable_sources: string[]; discardable_card_ids: string[]; blocked_sources: { source: string; reason: string }[]; reason?: string | null; normal_finish?: MarriageNormalFinish | null };
 export type MarriagePublic = { result_maal?: NonNullable<MarriageView['private']>['maal']; final_hands?: {player_id:string;cards:MarriageCard[]}[]; maal_selected?: boolean; manual_maal_cut?: boolean; declaration_phase_id?: string | null; tunnela_declaration_pending?: boolean; won_by_fold?: boolean; winning_pair?: string[]; scoring_rules?: MarriageScoringRules; scores?: MarriageScores | null; normal_finish?: MarriageNormalFinish | null; revision: number; status: string; current_player_id: string | null; phase: string | null; stock_count: number; top_discard: MarriageCard | null; winner: string | null;

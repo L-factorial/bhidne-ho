@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TableMessage } from '../multiplayer/TableSocialChannel';
 import type { TableReaction } from '../multiplayer/tableReactions';
-import { request } from '../multiplayer/api';
+import { ApiError, request } from '../multiplayer/api';
 import type { Session } from '../multiplayer/session';
 
 export type Player = {
@@ -22,6 +22,7 @@ export type Table = {
   games: number;
   host: boolean;
   seated: boolean;
+  seated_elsewhere?: boolean;
   finished: boolean;
   card: number | null;
   carry: number;
@@ -40,7 +41,7 @@ export const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 export function useGame(room: string, session: Session) {
   const path = '/hatterika/' + encodeURIComponent(room);
   const [table, setTable] = useState<RoomTable>();
-  const [error, setError] = useState<'refresh' | 'changed'>();
+  const [error, setError] = useState<'refresh' | 'changed' | 'occupied' | 'other_seated'>();
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const generation = useRef(0);
@@ -90,8 +91,10 @@ export function useGame(room: string, session: Session) {
         const result = await request<RoomTable>(path, { user_id, token }, body);
         if (id === generation.current) setTable(result);
         return true;
-      } catch {
-        if (id === generation.current) setError('changed');
+      } catch (reason) {
+        const code = reason instanceof ApiError ? reason.detail?.code : undefined;
+        if (id === generation.current) setError(code === 'PLAYER_ALREADY_AT_TABLE' ? 'occupied'
+          : code === 'OTHER_PLAYER_SEATED' ? 'other_seated' : 'changed');
         return false;
       } finally {
         writing.current = false;

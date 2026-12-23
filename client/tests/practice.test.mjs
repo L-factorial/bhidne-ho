@@ -59,8 +59,21 @@ test('Flush protects unseen cards and settles a two-player show, requester loses
   assert.deepEqual(snapshot(m, 'You').flush.private.cards, m.round.hands[0]);
   m = move(m, 'SHOW');
   assert.equal(m.round.players[0].total_contribution, 3);
+  const pending = snapshot(m, 'You').flush.public;
+  assert.equal(pending.settlement, null);
+  assert.deepEqual(pending.revealed_hands.map(hand => hand.player_id), ['1']);
   m = step(m);
   assert.deepEqual(m.round.winners, [1]);
+  const result = snapshot(m, 'You');
+  assert.equal(result.status, 'finished');
+  assert.equal(result.flush.public.pending_show, null);
+  assert.equal(result.flush.public.current_player_id, null);
+  assert.deepEqual(result.flush.private.actions.kinds, []);
+  assert.deepEqual(result.flush.public.settlement.winner_ids, ['2']);
+  assert.deepEqual(result.flush.public.settlement.shown_hands[1].cards, [
+    { rank: 2, suit: 'H' }, { rank: 3, suit: 'D' }, { rank: 4, suit: 'H' },
+  ]);
+  assert.deepEqual(result.flush.public.round_results[0].net_changes.map(p => p.amount), [-3, 3]);
   assert.equal(step(m), m);
 });
 
@@ -366,4 +379,27 @@ test('normal practice waits 4–8 seconds per bot turn, including trick collecti
     else assert.ok(playFlush(s, { command: 'SEE_CARDS' }));
     assert.ok(botDelay(s) < 1500);
   }
+});
+
+test('standard Marriage settles declared Maal and 3/10 payments in practice', () => {
+  const s = start('marriage', 'normal', 4).round;
+  const card = (rank, deck = 0, suit = 'H') => ({
+    rank, suit, card_type: 'standard', card_id: `D${deck}:${rank}${suit}`,
+  });
+  s.tiplu = card(8, 2);
+  s.winners = [0];
+  const hands = [
+    [card(7), card(8), card(9)],
+    [card(8, 1), card(7, 1)],
+    [card(9, 1), card(8, 0, 'D')],
+    [card(7, 2), {card_type: 'man', card_id: 'MAN:0'}],
+  ];
+  s.seats.forEach((seat, i) => {
+    seat.hand = hands[i];
+    seat.seen = i !== 3;
+  });
+  assert.deepEqual(marriageScores(s), [38, -1, -9, -28]);
+  s.seats[0].hand.push(...hands[1], card(9, 2), {card_type: 'man', card_id: 'MAN:1'});
+  s.seats[1].hand = [];
+  assert.deepEqual(marriageScores(s), [76, -27, -15, -34]);
 });

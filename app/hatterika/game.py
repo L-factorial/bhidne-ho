@@ -13,6 +13,7 @@ _rng = SystemRandom()
 class Seat(BaseModel):
     user: str
     bot: bool = False
+    released: bool = False
     hand: list[int] = Field(default_factory=list)
     points: int = 0
     total: int = 0

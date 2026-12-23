@@ -165,7 +165,8 @@ class PublicPlay:
                 WHERE s.player_id=%s
             """, (player,))).fetchone()
             if not row:
-                return dict(status='idle', waiting=dict(counts))
+                occupied, = await (await db.execute('SELECT game_seat_conflict(%s)', (player,))).fetchone()
+                return dict(status='idle', waiting=dict(counts), seated_elsewhere=occupied)
             game, request, offer, accepted, ready, remaining, size, confirmed, ahead, cooldown, nickname = row
             status = ('starting' if ready else 'confirmed' if accepted else 'offered' if offer
                       else 'cooldown' if cooldown > 0 else 'queued')

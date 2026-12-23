@@ -75,7 +75,7 @@ export function snapshot(m: Match, name: string, profile?: string | null): RoomS
     practice: true,
     game_type: s.game,
     match_id: m.id,
-    status: 'playing',
+    status: s.game === 'flush' && s.winners ? 'finished' : 'playing',
     capacity,
     your_player_id: 1,
     players: Array.from({ length: capacity }, (_, i) => ({

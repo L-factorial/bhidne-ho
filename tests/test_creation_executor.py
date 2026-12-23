@@ -365,3 +365,13 @@ async def test_default_marriage_table_can_start_with_two_players(creation):
     spectator=await PostgresHostedQueries(creation[0]).game_view('room',users[-1],match_id=result['match_id'])
     assert spectator['table']['min_players']==2 and spectator['table']['max_players']==6
     assert not spectator['table']['current_user']['can_join']
+
+
+async def test_room_creation_blocked_during_public_play(creation):
+    from test_public_play import started
+    pool, _, _, users, *_ = creation
+    public, players, match = await started(pool, 'marriage', 2)
+    result = await create(creation, users[0], request())
+    assert result['status'] == 'rejected' and 'Leave your existing seat' in result['detail']
+    await public.exit(players[0], match)
+    assert (await create(creation, users[0], request()))['status'] == 'accepted'

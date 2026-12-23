@@ -33,6 +33,7 @@ export default {
   high: 'Highest bid wins points',
   low: 'Lowest bid loses points',
   zero: 'No points',
+  carried: 'Carried {{points}}',
   carry: 'Carry {{points}}',
   discard: 'Discarded',
   revealing: 'Revealing bids',

@@ -365,7 +365,15 @@ class PostgresHostedQueries:
     async def game_view(self, room_id, actor, *, match_id=None):
         """Original game-screen read contract, without legacy read-time writes."""
         view = await self.room(room_id, actor, match_id=match_id, select_default=True)
-        return view['snapshot'] or dict(room_id=room_id, status='empty', tables=view['tables'])
+        snapshot = view['snapshot']
+        # Cross-room occupancy changes independently of the room projection cache.
+        if snapshot and not snapshot['table']['current_user']['is_seated']:
+            async with self.pool.connection() as connection:
+                occupied, = await (await connection.execute('SELECT game_seat_conflict(%s,%s)',
+                                    (user_uuid(actor), UUID(snapshot['table_id'])))).fetchone()
+                if occupied:
+                    snapshot['seated_elsewhere'] = True
+        return snapshot or dict(room_id=room_id, status='empty', tables=view['tables'])
 
     async def member_profiles(self, room_id, actor, *, after_user_id=None, limit=100):
         if type(limit) is not int or not 1 <= limit <= 100:

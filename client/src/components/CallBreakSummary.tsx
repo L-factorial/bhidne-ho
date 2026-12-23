@@ -1,7 +1,8 @@
+import { CallBreakWinsBid } from './CallBreakWinsBid';
 import {useLiveWinOpacity} from '../multiplayer/useLiveWinOpacity';
 import { CompactCardFace } from './CompactCardFace';
 import { useState } from 'react';
-import { Animated, ScrollView, View, useWindowDimensions } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { AppText as Text } from './AppText';
 import { fonts, radii, useTheme } from '../theme';
 import { ui } from '../i18n/copy';
@@ -44,15 +45,14 @@ export function CallBreakSummary({ snapshot, compact = false, dense = false }: {
       <Text style={text}>{ui('callbreak.summary_dealer', { player: players.find(player => player.player_id === snapshot.deal?.dealer)?.display_name || '—' })}</Text>
       <Text style={text}>{ui('callbreak.summary_round', { round: snapshot.deal?.deal_number ?? '—', total: 5 })}</Text>
     </View>}
-    {!compact && <Text style={text}>{ui('callbreak.summary_bid_won')}</Text>}
+    {!compact && <Text style={text}>{ui('callbreak.summary_won_bid')}</Text>}
     <ScrollView horizontal nestedScrollEnabled><View>
       {heading(false)}
       <View style={{ flexDirection: 'row' }}>{players.map(player => {
         const bid = snapshot.deal?.players.find(row => row.player_id === player.player_id);
-        return <View key={player.player_id} accessible accessibilityLabel={`${player.display_name || ui('common.player_number', {number: player.player_id})}, ${ui('callbreak.summary_bid_won')}: ${bid?.bid ?? '—'} / ${bid?.tricks_won ?? 0}`}
+        return <View key={player.player_id} accessible accessibilityLabel={`${player.display_name || ui('common.player_number', {number: player.player_id})}, ${ui('common.stats_seat_current', {won: bid?.tricks_won ?? 0, bid: bid?.bid ?? '—'})}`}
           style={{width: currentWidth, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: dense && compact ? 0 : 6}}>
-          <Text testID={`current-bid-${player.player_id}`} style={text}>{bid?.bid ?? '—'} / </Text>
-          <Animated.View testID={`current-win-${player.player_id}`} style={{opacity: winOpacity}}><Text style={text}>{bid?.tricks_won ?? 0}</Text></Animated.View>
+          <CallBreakWinsBid playerId={player.player_id} wins={bid?.tricks_won ?? 0} bid={bid?.bid ?? null} opacity={winOpacity} />
         </View>;
       })}</View>
       {compact && snapshot.game?.phase === 'PLAYING' && <View style={{ flexDirection: 'row' }}>{players.map(player => {

@@ -140,9 +140,10 @@ print(json.dumps(asdict(g.get_player_view('0'))))
       const result=page.getByTestId('marriage-details');await result.waitFor();
       await result.getByRole('tab',{name:'Game results',exact:true}).waitFor();
       await result.getByText('Final winning combination',{exact:true}).waitFor();
-      await result.getByRole('tab',{name:'Points computation',exact:true}).click();
+      await result.getByRole('tab',{name:'Points',exact:true}).click();
       await result.getByTestId('round-results-table').waitFor();
-      await result.getByText('How the points were calculated',{exact:true}).waitFor();
+      await result.getByTestId('result-player-'+views.after.public.scores.winner).click();
+      await result.getByText('Final hand',{exact:true}).waitFor();
       for(const player of views.after.public.scores.players)for(const item of player.items)assert.ok(item.card_ids.length);
       await page.screenshot({path:`/tmp/marriage-result-${width}.png`});
       await button(page,'Close details').click();
