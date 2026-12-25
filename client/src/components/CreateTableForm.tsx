@@ -35,9 +35,10 @@ export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbr
         <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.player_count')}</Text>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{([4,5] as const).map(count=><Pressable key={count} accessibilityRole="radio" accessibilityLabel={ui('rooms.players_option',{count})} accessibilityState={{checked:callbreakPlayers===count,disabled:busy}} aria-checked={callbreakPlayers===count} disabled={busy} onPress={()=>setCallbreakPlayers(count)} style={{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderRadius: radii.medium,borderWidth:1,borderColor:callbreakPlayers===count?c.accent:c.border,backgroundColor:callbreakPlayers===count?c.surfaceSelected:c.surface}}><Text style={{...text,color:callbreakPlayers===count?c.accent:c.text}}>{ui('rooms.players_option',{count})}</Text></Pressable>)}</View>
       </View>}
-{hatterika ? <Text style={text}>{ui('hatterika.seats')}</Text> :
-        <CreateCardThemeSelector disabled={busy} overlay onExpandedChange={onCardThemeExpandedChange}/>}
-{roomSelector}
+      <CreateCardThemeSelector key={hatterika ? 'room' : 'match'} disabled={busy} overlay={!hatterika}
+        onExpandedChange={hatterika ? undefined : onCardThemeExpandedChange}/>
+      {roomSelector}
+      {hatterika && <Text style={{...text,color:c.textMuted}}>{ui('hatterika.seats')}</Text>}
       {!hatterika && <>
       <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.invite_people_optional')}</Text>
       <View style={{gap:4,zIndex:suggestionsOpen?100:0}}>

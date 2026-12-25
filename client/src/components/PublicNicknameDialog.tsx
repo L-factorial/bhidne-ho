@@ -10,6 +10,8 @@ import {AppText as Text} from './AppText';
 import {FormInput} from './FormInput';
 import {RoomSheet} from './RoomSheet';
 
+const maxNicknameLength = 20;
+
 function suggestNickname(previous = '') {
   const pick = (items:string[]) => items[Math.floor(Math.random() * items.length)];
   const color = pick(['Golden', 'Silver', 'Green', 'Scarlet', 'Blue', 'Indigo', 'Amber', 'Ruby']);
@@ -19,16 +21,16 @@ function suggestNickname(previous = '') {
   return prefix + (previous === prefix + number ? (number === 99 ? 10 : number + 1) : number);
 }
 
-export function PublicNicknameDialog({game, busy, onJoin, onClose}: {
-  game: PublicGame; busy: boolean; onClose: () => void;
+export function PublicNicknameDialog({initialName, game, busy, onJoin, onClose}: {
+  initialName: string | null; game: PublicGame; busy: boolean; onClose: () => void;
   onJoin: (nickname:string, id:string) => Promise<JoinFailure|undefined>;
 }) {
   const {colors:c} = useTheme();
-  const [nickname, setNickname] = useState(() => suggestNickname());
+  const [nickname, setNickname] = useState(() => initialName?.slice(0, maxNicknameLength) || suggestNickname());
   const [failure, setFailure] = useState<JoinFailure>();
   const [requestId, setRequestId] = useState(publicRequestId);
   const name = nickname.trim();
-  const disabled = busy || name.length < 2;
+  const disabled = busy || name.length < 2 || name.length > maxNicknameLength;
   const change = (value:string) => {setNickname(value); setFailure(undefined); setRequestId(publicRequestId());};
   const submit = async () => {
     if (disabled) return;
@@ -39,7 +41,7 @@ export function PublicNicknameDialog({game, busy, onJoin, onClose}: {
     closeLabel={ui('common.cancel')} onClose={() => {if (!busy) onClose();}}>
     <Text style={{color:c.text}}>{ui('rooms.public_nickname_help',{game:gameLabel(game)})}</Text>
     <FormInput accessibilityLabel={ui('rooms.public_nickname')} value={nickname} editable={!busy}
-      maxLength={20} autoComplete="off" autoCorrect={false} selectTextOnFocus returnKeyType="done"
+      maxLength={maxNicknameLength} autoComplete="off" autoCorrect={false} selectTextOnFocus returnKeyType="done"
       onChangeText={change} onSubmitEditing={submit}
       style={{color:c.text,borderColor:c.border,borderWidth:1,borderRadius:radii.medium,padding:12,minHeight:50}}/>
     <Pressable accessibilityRole="button" disabled={busy} onPress={() => change(suggestNickname(name))} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}}>

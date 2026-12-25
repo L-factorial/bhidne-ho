@@ -9,7 +9,6 @@ import {validSignupUsername,validSignupPassword} from '../auth/signupValidation'
 import {recipientMatches} from '../notifications/notificationDestination';
 import type { LedgerTarget } from '../components/RoomLedger';
 import {HeaderHomeContext} from '../components/BrandArt';
-import {ActivityLine} from '../components/ActivityLine';
 import {NotificationActionView} from '../components/NotificationActionView';
 import {PlayerAvatar} from '../components/PlayerAvatar';
 import {AvatarPicker} from '../components/AvatarPicker';
@@ -31,7 +30,7 @@ import { legacyRoomActions } from '../multiplayer/legacyRoomActions';
 import type { RoomActions } from '../multiplayer/RoomActions';
 import { RoomInvitations } from '../components/RoomInvitations';
 import { visualStates, radii, gameTabFinish, gameSeparatorFinish, gameControlFinish, gameHeadingFinish, gamePanelFinish, fonts, typography, useTheme, useThemedStyles, type ThemeColors } from '../theme';
-import {CreationActivity,CreationCards,useCreationProgress} from '../components/CreationCards';
+import {CreationCards,useCreationProgress} from '../components/CreationCards';
 import {CreateTableSheet} from '../components/CreateTableSheet';
 import { ActiveGames, type ActiveTable } from '../components/ActiveGames';
 import type { TableEntry } from '../multiplayer/tableNavigation';
@@ -71,7 +70,7 @@ import { apiUrl, request } from '../multiplayer/api';
 import type { Room } from '../multiplayer/session';
 import { useRoomSession } from '../multiplayer/useRoomSession';
 import { AuthBackButton, AuthMethodChoices } from '../components/AuthMethodChoices';
-import { validSignupEmail } from '../auth/email';
+import { validOptionalEmail } from '../auth/email';
 
 type InvitePlayer = { avatar_url?: string | null; user_id: string; display_name: string; username?: string | null };
 
@@ -119,12 +118,12 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const passwordMismatch = authMode === 'signup' && password !== confirmPassword;
-  const usernameInput = useRef<TextInput>(null), emailInput = useRef<TextInput>(null), passwordInput = useRef<TextInput>(null), confirmPasswordInput = useRef<TextInput>(null);
+  const usernameInput = useRef<TextInput>(null), passwordInput = useRef<TextInput>(null), confirmPasswordInput = useRef<TextInput>(null);
   const shared = useRoomSession(roomActions);
   const creation=useCreationProgress(shared.runtime);
   const roomCreating=creation.cards.some(card=>card.kind==='room');
   const authDisabled = shared.loggingIn || (authMode === 'signup'
-    ? !validSignupUsername(username) || !validSignupPassword(password) || !confirmPassword || passwordMismatch || !validSignupEmail(email) || !rulesAccepted
+    ? !validSignupUsername(username) || !validSignupPassword(password) || !confirmPassword || passwordMismatch || !validOptionalEmail(email) || !rulesAccepted
     : username.trim().length < 3 || password.length < 8);
   function submitAccount() {
     if (!authDisabled) {
@@ -373,14 +372,16 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   }]}>
     <View style={[styles.content, modePicker && {flexGrow: 1}, !session && {maxWidth: 460}, room && { flexGrow: 1, maxWidth: 760 }]}>
       {session && !expired && <SignupVerification key={session.token} session={session} />}
-      <AppHeader logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired && !publicPlay ? <NotificationBell practiceAlerts={practiceAlerts} session={session} onOpenActivity={target=>{
+      <AppHeader loading={shared.loggingIn || (!publicPlay && !expired && (
+        (!!session && !gameOpen && creation.cards.length > 0) ||
+        ((!room || !roomTablesLoading) && !!(reconnecting || shared.connectionNotice || shared.recoveryKind))
+      ))} logoSize={!session ? (wide ? 60 : 52) : undefined} lobby={!room && !!session} onOpenProfile={!room ? () => setLobbyProfileOpen(true) : undefined} inlineActions={session && !expired && !publicPlay ? <NotificationBell practiceAlerts={practiceAlerts} session={session} onOpenActivity={target=>{
         setCodeInvitation(target);
       }} onOpenTable={invited => {
         setLinkedMatch(invited.match_id);
         enterRoom({ room_id: invited.room_id, name: invited.room_name, members: [] }, invited.game_type);
       }} onOpenRoom={invited => enterRoom({ room_id: invited.room_id, name: invited.room_name, members: [] })} /> : null} />
       {!publicPlay && session && (!room || !roomTablesLoading) && !roomToolsOpen && !!(error || shared.error) && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error || shared.error, 'feedback')}</Text>}
-      {!publicPlay && (!room || !roomTablesLoading) && !expired && (reconnecting || shared.connectionNotice || shared.recoveryKind) && <ActivityLine />}
       {invitation?.otherUserId && session && !expired && recipientMatches(invitation,session.user_id) && <View style={{padding:12,gap:8}}>
         {process.env.EXPO_PUBLIC_RUNTIME_MODE==='distributed-original'&&!shared.runtime&&!shared.startupError&&<Text style={{color:colors.text}}>{ui('feedback.notification_opening')}</Text>}
         {!!shared.startupError&&<><Text accessibilityRole="alert" style={{color:colors.danger}}>{shared.startupError}</Text><Pressable accessibilityRole="button" onPress={shared.retry}><Text style={{color:colors.accent}}>{ui('rooms.retry_invitation')}</Text></Pressable></>}
@@ -538,19 +539,10 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             <Text style={styles.subtitle}>{authMode === 'signup'
               ? ui("common.signup_description")
               : ui("common.signin_description")}</Text>
-            <FormInput ref={usernameInput} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => (authMode === 'signup' ? emailInput : passwordInput).current?.focus()} accessibilityLabel={ui(authMode === 'signup' ? "common.username" : "common.username_or_email")} placeholder={ui(authMode === 'signup' ? "common.username" : "common.username_or_email")} placeholderTextColor={colors.textMuted}
+            <FormInput ref={usernameInput} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordInput.current?.focus()} accessibilityLabel={ui(authMode === 'signup' ? "common.username" : "common.username_or_email")} placeholder={ui(authMode === 'signup' ? "common.username" : "common.username_or_email")} placeholderTextColor={colors.textMuted}
               value={username} onChangeText={setUsername} maxLength={authMode === 'signup' ? 32 : 254} editable={!shared.loggingIn}
               autoCapitalize="none" autoCorrect={false} textContentType="username" style={styles.input} />
             {authMode === 'signup' && <SignupValidation field="username" value={username}/>}
-            {authMode === 'signup' && <>
-              <FormInput ref={emailInput} accessibilityLabel={ui('common.email')} aria-required
-                placeholder={ui('common.email')} value={email} onChangeText={setEmail} maxLength={254}
-                editable={!shared.loggingIn} keyboardType="email-address" textContentType="emailAddress"
-                autoCapitalize="none" autoCorrect={false} style={styles.input}
-                returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordInput.current?.focus()} />
-              <SignupValidation field="email" value={email}/>
-              <Text style={styles.description}>{ui('common.signup_email_help')}</Text>
-            </>}
             <FormInput ref={passwordInput} accessibilityLabel={ui("common.password")} placeholder={ui("common.password")} placeholderTextColor={colors.textMuted}
               value={password} onChangeText={setPassword} maxLength={128} editable={!shared.loggingIn}
               secureTextEntry textContentType={authMode === 'signup' ? 'newPassword' : 'password'} style={styles.input}
@@ -567,6 +559,15 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
                 secureTextEntry textContentType="newPassword" autoCapitalize="none" autoCorrect={false}
                 style={styles.input} returnKeyType="go" onSubmitEditing={submitAccount} />
               <SignupValidation field="confirm" value={confirmPassword} password={password}/>
+            </>}
+            {authMode === 'signup' && <>
+              <FormInput accessibilityLabel={ui('common.email')} accessibilityHint={ui('common.signup_email_help')}
+                placeholder={ui('common.signup_email_optional')} value={email} onChangeText={setEmail} maxLength={254}
+                editable={!shared.loggingIn} keyboardType="email-address" textContentType="emailAddress"
+                autoCapitalize="none" autoCorrect={false} style={styles.input}
+                returnKeyType="done" />
+              {!!email.trim() && <SignupValidation field="email" value={email}/>}
+              <Text style={styles.description}>{ui('common.signup_email_help')}</Text>
             </>}
             {authMode === 'signup' && <SignupRules accepted={rulesAccepted} onChange={setRulesAccepted} disabled={shared.loggingIn} />}
             {authMode !== 'signup' && <Text style={styles.description}>{ui("common.account_requirements")}</Text>}
@@ -652,7 +653,6 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   {session && <ProfileModal visible={lobbyProfileOpen} onClose={() => setLobbyProfileOpen(false)}>
     <ProfileScreen session={session} personal={personal} onBack={() => setLobbyProfileOpen(false)} onSignOut={signOut} />
   </ProfileModal>}
-  {session && !expired && !gameOpen && !publicPlay && <CreationActivity active={creation.cards.length>0}/>}
   {session && !expired && !room && !invitation && !publicPlay && <LobbyNavigation selected={lobbyTab === 'chat' ? 'chat' : lobbyTab === 'players' ? 'friends' : lobbyTab === 'ledger' ? 'ledger' : 'home'}
     onSelect={tab => { if(tab==='chat')void lobbyRules.run(()=>setLobbyTab('chat'));else setLobbyTab(tab==='friends'?'players':tab==='ledger'?'ledger':'home'); }} />}
 
@@ -662,7 +662,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             <Pressable accessibilityRole="button" disabled={authDisabled} accessibilityState={{ disabled: authDisabled }}
               onPress={submitAccount}
               style={[styles.button, { backgroundColor: colors.primary }, authDisabled && styles.disabled]}>
-              <ActivityLine active={shared.loggingIn}/><Text style={[styles.buttonText, { color: colors.onPrimary }]}>{authMode === 'signup' ? ui("common.create_account") : ui("common.sign_in")}</Text>
+              <Text style={[styles.buttonText, { color: colors.onPrimary }]}>{authMode === 'signup' ? ui("common.create_account") : ui("common.sign_in")}</Text>
             </Pressable></View></FormFooter>}{room && !expired && !invitation && !gameOpen && chat.view}{lobbyRules.view}{transferring&&!gameOpen&&<TableTransfer />}</KeyboardFrame></HeaderProfileContext.Provider></PushProvider></HeaderHomeContext.Provider>;
 }
 const createStyles = (colors: ThemeColors) => StyleSheet.create({

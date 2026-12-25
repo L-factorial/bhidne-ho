@@ -78,7 +78,7 @@ test('Flush protects unseen cards and settles a two-player show, requester loses
 });
 
 test('Marriage protects shown melds and reveals maal after the qualifying discard', () => {
-  let m = start('marriage', 'normal', 2);
+  let m = start('marriage', 'normal', 2, '', { declarations: false });
   const s = m.round,
     cards = [...s.seats[0].hand, ...s.stock];
   // Arrange a complete set of natural triples with physical IDs from this deal.
@@ -99,7 +99,9 @@ test('Marriage protects shown melds and reveals maal after the qualifying discar
   const option = maalOptions(p.hand, false)
     .flatMap((o) => o.variants)
     .find((o) => o.groups.every((g) => g.meld_type === 'tunnela'));
+  const indicator = m.round.stock.findLast(c => c.card_type === 'standard');
   m = move(m, 'SHOW_INITIAL_MELDS', { melds: option.groups });
+  assert.equal(m.round.tiplu.card_id, indicator.card_id);
   const mine = snapshot(m, 'You').marriage.private;
   assert.equal(mine.maal, null);
   assert.equal(mine.actions.discardable_card_ids.length, 13);
@@ -149,6 +151,7 @@ for (const game of games)
       }
       assert.ok(m.round.winners?.length);
       if (game === 'callbreak') {
+        assert.equal(m.round.completed.length, 5);
         assert.equal(m.round.history.length, 13);
         assert.equal(
           m.round.won.reduce((a, b) => a + b),
@@ -215,7 +218,7 @@ test('practice names and portraits survive actions and device storage across all
     const m = start(game, 'normal', 4, 'Ekraj');
     const next =
       game === 'marriage'
-        ? move(m, 'DRAW_CARD', { source: 'stock' })
+        ? move(m, 'DECLARE_TUNNELAS', { melds: [] })
         : game === 'callbreak'
         ? move(m, 'PLACE_BID', { amount: 2 })
         : move(m, 'SEE_CARDS');
@@ -329,7 +332,16 @@ test('Marriage opening declaration protects cards and scoring uses disjoint Maal
   assert.deepEqual(marriageScores(s), [30, -30]);
   s.config.seenOnly = false;
   s.config.scoring = 'simple';
-  assert.deepEqual(marriageScores(s), [25, -25]);
+  assert.deepEqual(marriageScores(s), [15, -15]);
+});
+
+test('Call Break defaults to five deals and preserves the chosen length on resume', () => {
+  assert.equal(start('callbreak', 'normal', 4).round.config.deals, 5);
+  for (const deals of [1, 3, 5]) {
+    const match = start('callbreak', 'normal', 4, '', { deals });
+    const resumed = restore(JSON.stringify({ saved: { callbreak: match } })).saved.callbreak;
+    assert.equal(resumed.round.config.deals, deals);
+  }
 });
 
 test('older practice saves receive the original defaults', () => {
@@ -402,4 +414,26 @@ test('standard Marriage settles declared Maal and 3/10 payments in practice', ()
   s.seats[0].hand.push(...hands[1], card(9, 2), {card_type: 'man', card_id: 'MAN:1'});
   s.seats[1].hand = [];
   assert.deepEqual(marriageScores(s), [76, -27, -15, -34]);
+});
+
+test('bot can finish with eight unseen Dublees and excludes the final discard from scoring', () => {
+  const m = start('marriage', 'normal', 4, '', { scoring: 'house', declarations: false });
+  const s = m.round;
+  const pool = [...s.stock, ...s.discard, ...s.seats.flatMap(p => p.hand)];
+  const take = id => pool.splice(pool.findIndex(c => c.card_id === id), 1)[0];
+  s.turn = 1;
+  s.seats[1].hand = [
+    ...['2H', '4H', '6H', '8H', '10H', 'QH', 'AH', '3D'].flatMap(face => [take('D0:' + face), take('D1:' + face)]),
+    ...['2S', '4S', '6S', '8S', '10S', 'QS'].map(face => take('D0:' + face)),
+  ];
+  for (const i of [0, 2, 3]) s.seats[i].hand = pool.splice(0, 21);
+  s.discard = [pool.pop()];
+  s.stock = pool;
+  const finished = step(m);
+  const result = snapshot(finished, 'Me').marriage.public;
+  assert.equal(result.winner, '2');
+  assert.equal(result.players[1].shown_melds.length, 7);
+  assert.equal(result.final_hands[1].cards.length, 21);
+  assert.ok(!result.final_hands[1].cards.some(c => c.card_id === result.top_discard.card_id));
+  assert.deepEqual(result.scores.players.map(p => p.net_points), [-15, 45, -15, -15]);
 });

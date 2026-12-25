@@ -68,7 +68,7 @@ role no longer needs schema-changing privileges.
 
 ## Next security increments
 
-New password-account signup requires `email` along with `username` and `password`,
+New password-account signup requires `username`, `password`,
 and explicit acceptance of the community rules. Both signup forms show an unchecked
 “I agree to the community rules” checkbox with a link to read them. The API requires
 `community_rules_version` matching the current rules version (`2026-10-01`);
@@ -77,8 +77,9 @@ saves acceptance in the same transaction as the account and session, making new
 accounts immediately eligible for chat and invitations under the other policy checks.
 Existing accounts continue to accept rules through Profile. Older clients that omit
 the acceptance field can sign in but must update before creating an account.
-The original client also requires profile name and matching password confirmation.
-The API rejects missing, blank and malformed email. Username and email are unique
+Both signup forms require matching password confirmation. Email is optional.
+The API treats omitted, null and blank email as absent and rejects malformed
+addresses. Usernames and any supplied email addresses are unique
 (case-insensitive) for new password accounts. Migration 41 reserves signup and
 verified recovery addresses across both tables using database-enforced claims;
 concurrent registrations cannot claim the same address. Existing shared addresses
@@ -100,16 +101,13 @@ field, and does not establish mailbox ownership. Only the existing verification
 protocol writes `account_recovery_contacts`; successful verification clears the
 unverified signup address. Matching emails do not merge accounts.
 
-The internal `sign_up(..., email=None)` default is retained for trusted legacy-data
-fixtures/imports. The HTTP signup model always requires and supplies a valid email.
-When deployment enables email recovery, signup atomically queues a verification
-email. Public verification/reset screens and Profile → Recovery email settings are
+When deployment enables email recovery and the player supplies an address,
+signup atomically queues a verification email. Public verification/reset screens and Profile → Recovery email settings are
 implemented. Recovery stays disabled without configured SMTP/encryption settings;
 the in-memory runtime cannot enable delivery and retains signup email until restart.
 
 Deployment must apply migrations 28/29/30 and release both gateways plus the updated
-client together. Older clients that omit email can still sign in but receive 422 on
-new signup. Do not reset PostgreSQL or remove its storage volume for these migrations.
+client together. Deploy API support for optional email before releasing the client. Do not reset PostgreSQL or remove its storage volume for these migrations.
 
 Single-session sign-out is implemented at `POST /auth/signout`. Add an all-session
 revocation endpoint, periodic expired-session cleanup, shared login rate limiting,

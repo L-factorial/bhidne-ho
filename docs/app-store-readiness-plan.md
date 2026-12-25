@@ -35,8 +35,8 @@ implied. Extend the existing distributed runtime; PostgreSQL remains authoritati
 
 - [x] Signup-only Confirm password field, matching-password submission guard,
   keyboard focus progression and English/Nepali mismatch text (2026-09-30).
-- [x] Require valid email on new password signup in client and API; save it privately
-  as unverified without changing existing-account sign-in (2026-09-30).
+- [x] Allow password signup without email. Validate any supplied address and store
+  it privately as unverified until confirmed.
 - [x] Email enrollment remains optional for existing accounts; provide Settings
   enrollment and verification before allowing password recovery.
 - [ ] Configure transactional email sender, public HTTPS origin and verified sender domain.
@@ -211,7 +211,7 @@ the future trusted mail adapter; the database keeps the token hash only.
   Updated browser fixtures were not run; real-device keyboard validation remains open.
 - No commit/push/deployment. Next remains A2 delivery/API/recovery Settings work.
 
-### Mandatory signup email — 2026-09-30
+### Mandatory signup email — 2026-09-30 (superseded by optional email signup)
 
 - User approved mandatory email for new password accounts and optional later
   enrollment for existing accounts. Both Expo signup forms now require a valid

@@ -12,6 +12,8 @@ export default {
   carryHelp: 'Add the unclaimed points to the next scoring card. Use the combined total to decide which bid wins. Discard any unclaimed points after round 15.',
   winning: 'Winning the game',
   winningHelp: 'The highest net score wins. Players tied for first share the victory.',
+  roomWinningHelp: 'The highest score wins. In human-only games, each loser owes 1 ledger unit to each winner, including tied winners. Games with bots, all-player ties and unfinished games have no ledger entry.',
+  ledgerChange: 'Ledger {{amount}}',
   ranking: 'Your final score is compared with each opponent’s. Equal scores count as draws. Beating higher-rated players earns more.',
   forfeit: 'A bot will finish the game for you. You forfeit against every player who stays.',
   seats: '2–5 players · 15 rounds',

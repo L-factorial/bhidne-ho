@@ -37,7 +37,7 @@ export function TableControls({ table, members, userId, busy, act, start, format
     {pulse ? <ActionCue active={!busy && !disabled} style={{ color: colors.onPrimary, fontFamily: fonts.medium }}>{label}</ActionCue> : <Text style={{ color: danger ? colors.danger : prominent ? colors.onPrimary : colors.text, fontFamily: fonts.medium }}>{label}</Text>}
   </Pressable>;
   return <View testID="table-lifecycle" style={{ backgroundColor: colors.surface, padding: 8, gap: 4 }}>
-    <ActivityLine active={busy || starting}/>
+    <ActivityLine placement="overlay" active={busy || starting}/>
     {!menuSection && <Text style={{ color: colors.textMuted, fontFamily: fonts.body }}>
       {table.phase === 'COMPLETED' ? ui("rooms.match_completed_seats_for_the_next_match") : table.phase === 'LOCKED' ? ui("rooms.roster_locked_ready_to_start") : ui("rooms.seat_summary", { "seated": table.seated_players.length, "capacity": table.max_players, "phase": phaseLabel(table.phase) })}
       {me.is_seated ? ui("rooms.your_seat", { "seat": me.seat_id }) : me.is_queued ? ui("rooms.queue_suffix", { "position": me.queue_position }) : ui("rooms.observing_suffix")}

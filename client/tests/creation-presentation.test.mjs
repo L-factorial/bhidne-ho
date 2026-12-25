@@ -49,13 +49,3 @@ test('actionable creation failures remain visible',()=>{
   assert.equal(texts.length,1);assert.equal(texts[0].props.accessibilityRole,'alert');
   assert.equal(texts[0].props.children,'Request rejected');
 });
-
-test('bottom progress is a thin, noninteractive, text-free line',()=>{
-  const {CreationActivity}=presentation({cards:[],feedback:[]});
-  for(const active of [false,true]){
-    const tree=CreationActivity({active});
-    assert.equal(tree.props.style.height,3);assert.equal(tree.props.pointerEvents,'none');
-    assert.equal(nodes(tree).filter(node=>node.type==='Text').length,0);
-    assert.equal(tree.props.children.type,'ActivityLine');assert.equal(tree.props.children.props.active,active);
-  }
-});

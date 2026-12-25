@@ -4,7 +4,7 @@ export default {
   "public_play_description": "Find opponents for Marriage, Call Break or Hatterika!",
   "explore_public_play": "Find players",
   "public_nickname": "Choose a nickname",
-  "public_nickname_help": "Other {{game}} players will see this name for this match. Avoid your real name or contact details.",
+  "public_nickname_help": "Other players in this {{game}} match will see your nickname and profile avatar. Avoid your real name or contact details.",
   "public_nickname_random": "Suggest another name",
   "public_nickname_private": "Your rankings stay with your account, even when you change nicknames.",
   "public_nickname_invalid": "Try a different nickname. Start with a letter and use 2–20 letters, numbers, spaces, hyphens or underscores.",

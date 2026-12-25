@@ -14,7 +14,7 @@ import {visualStates, radii, fonts, useTheme, useThemedStyles, type ThemeColors}
 
 const suits:Record<string,string>={S:'♠',C:'♣',H:'♥',D:'♦'};
 export type HandView='fan'|'grid';
-export function PlayerHand({hand,legalCards,canPlay,onPlay,view='fan',onViewChange,onRevealComplete,turnKey='',dealKey='',onDragChange,controls,sending=false}: {
+export function PlayerHand({hand,legalCards,canPlay,onPlay,view='grid',onViewChange,onRevealComplete,turnKey='',dealKey='',onDragChange,controls,sending=false}: {
   sending?:boolean; controls?:ReactNode; compactControls?:boolean; onDragChange?:(dragging:boolean)=>void;
   turnKey?:string; onRevealComplete?:(dealKey:string|null)=>void;
   view?:HandView;onViewChange?:(view:HandView)=>void;dealKey?:string;
@@ -68,7 +68,7 @@ export function PlayerHand({hand,legalCards,canPlay,onPlay,view='fan',onViewChan
     if(target){setChosen(null);setManual({dealKey,cards:insertHandCardBefore(cards,source,target)});setArrangement('personal');}
   }
   const layout=callBreakCardArea(width,height,hand.length);
-  const displayGrid=view==='grid'&&!revealing;
+  const displayGrid=view==='grid';
   const button=(label:string,onPress:()=>void,disabled=false,primary=false,accessibilityLabel=label,loading=false)=><Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.option,gameButtonStyle(colors,primary?'primary':'secondary',false,disabled),disabled&&{opacity:visualStates.disabledOpacity}]}><>{loading?<ActivityLine/>:<Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label,{color:gameControlText(primary?'primary':'secondary',disabled)}]}>{label}</Text>}</></Pressable>;
   return <View testID="player-hand" onLayout={event=>setWidth(event.nativeEvent.layout.width)} style={{gap:6}}>
     <View accessibilityRole="tablist" testID="callbreak-arrangement-tabs" style={styles.row}>

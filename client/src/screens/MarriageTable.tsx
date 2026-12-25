@@ -1,6 +1,5 @@
 import { useHandDrawer } from '../multiplayer/handDrawer';
 import {gameControlStyle as gameButtonStyle,gameControlText} from '../gameControls';
-import {ActivityLine} from '../components/ActivityLine';
 import {gameRequestFeedback} from '../multiplayer/gameRequestFeedback';
 import {MarriageDeclaredTunnelas} from '../components/MarriageDeclaredTunnelas';
 import { FittedGameTable } from '../components/FittedGameTable';
@@ -214,14 +213,13 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   </View> : null;
   return <View style={s.page} testID="marriage-table">
     <ThemeBackdrop />
-    <GameTableHeader practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+    <GameTableHeader loading={requestActive} practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact title={ui("rooms.marriage")} path={snapshot.path} game="marriage" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
       drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
       {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
         poke={() => setPoke(null)} pokePlayer={setPoke} canPoke={social.connected}
         rules={() => setRulesOpen(true)} rulesConfig={() => setDetails('config')}
         gameActions={[{ label: ui('marriage.points'), action: () => setDetails('points') }]} />}
     </GameTableHeader>
-    <ActivityLine active={requestActive} />
     <View style={{ flex: 1, minHeight: 0 }}>
     <RoomSheet visible={confirmFold&&!own?.folded&&activeGame&&!ended} presentation="dialog" title={ui('marriage.fold_confirmation')} testID="marriage-fold-confirmation" onClose={()=>setConfirmFold(false)}>
       <Text style={s.text}>{ui("marriage.fold_help")}</Text>

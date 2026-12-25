@@ -8,7 +8,7 @@ import { acquireJournal } from './journalPlatform';
 import { DistributedRequestError } from './DistributedHttpTransport';
 import { RoomActionRejected, RoomActionPending } from './DistributedRoomActions';
 import { ui } from '../i18n/copy.ts';
-import { validSignupEmail } from '../auth/email';
+import { signupEmailFields, validOptionalEmail } from '../auth/email';
 import { legacyRoomActions } from './legacyRoomActions';
 import type { RoomActions } from './RoomActions';
 import { TableSocialChannel } from './TableSocialChannel';
@@ -163,12 +163,12 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
   async function loginAccount(username: string, password: string, signup: boolean, email = '', rulesAccepted = false) {
     if (loginPending.current || session) return false;
     if (signup && !rulesAccepted) { setError(ui('feedback.community_rules_required')); return false; }
-    if (signup && !validSignupEmail(email)) { setError(ui('common.enter_valid_email')); return false; }
+    if (signup && !validOptionalEmail(email)) { setError(ui('common.enter_valid_email')); return false; }
     const lifetime = loginLifetime.current;
     loginPending.current = true; setLoggingIn(true); setError('');
     try {
       const value = await request<Session>(signup ? '/auth/signup' : '/auth/signin', null, {
-        username: username.trim(), password, ...(signup ? { email: email.trim(), community_rules_version: SIGNUP_RULES_VERSION } : {}),
+        username: username.trim(), password, ...(signup ? { ...signupEmailFields(email), community_rules_version: SIGNUP_RULES_VERSION } : {}),
       }, lifetime.signal);
       if (lifetime.signal.aborted) return false;
       saveSession(apiUrl, {session:value,room:null,game:null}); setSessionNotice(apiUrl, 'auth');

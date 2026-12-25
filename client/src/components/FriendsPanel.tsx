@@ -243,7 +243,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
   </View>;
 
   return <View style={styles.panel}>
-    {(refreshing||!!openingPlayer)&&<ActivityLine/>}
+    {(refreshing||!!openingPlayer)&&<ActivityLine placement="overlay"/>}
     <View style={{paddingVertical:8,borderBottomWidth:1,borderColor:colors.border}}><Text accessibilityRole="header" style={[styles.title,onlineOnly&&{textAlign:'center'}]}>{onlineOnly ? ui("social.lobby_chat") : ui("common.friends")}</Text></View>
     {!onlineOnly && <Text style={styles.detail}>{ui("social.friends_help")}</Text>}
     {!!initialPlayerId&&!!initialError&&<><Text accessibilityRole="alert" style={styles.error}>{initialError}</Text><Pressable accessibilityRole="button" onPress={()=>{setInitialError('');setInitialAttempt(v=>v+1);}}><Text style={styles.link}>{ui('rooms.retry_invitation')}</Text></Pressable></>}

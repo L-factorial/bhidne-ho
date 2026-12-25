@@ -44,7 +44,7 @@ async def execute(claim, inbox):
         if request.match_id is not None or request.expected_revision is not None:
             raise ValueError('Settlement commands have no gameplay revision.')
         if request.command == 'create-settlement':
-            games = await (await connection.execute('''SELECT g.game_id FROM ledger_games g
+            games = await (await connection.execute('''SELECT g.game_id,g.game_type FROM ledger_games g
                 WHERE g.room_id=%s AND g.table_id=%s AND (%s::uuid IS NULL OR g.game_id=%s)
                 AND NOT EXISTS (SELECT 1 FROM settlement_games s WHERE s.game_id=g.game_id)
                 ORDER BY g.game_id LIMIT 1001''', (room, payload.table_id, payload.game_id, payload.game_id))).fetchall()
@@ -56,7 +56,7 @@ async def execute(claim, inbox):
             balances = {player: int(amount) for player, amount in rows}
             if not balances.get(who):
                 raise PermissionError('Only a player with an outstanding balance can create a settlement.')
-            transfers = transfer_plan(balances)
+            transfers = transfer_plan(balances, single_game_type=games[0][1] if len(games) == 1 else None)
             if not transfers or sum(balances.values()) != 0:
                 raise ValueError('Settlement balances are invalid or empty.')
             operation = 'create'

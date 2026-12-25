@@ -1,4 +1,5 @@
 import {tableHeaderLocation} from '../multiplayer/tableHeaderLocation';
+import {ActivityLine} from './ActivityLine';
 import {AppText as Text} from './AppText';
 import { GameModal as Modal } from './GameModal';
 import { ui } from '../i18n/copy.ts';
@@ -19,7 +20,8 @@ import { useTranslation } from 'react-i18next';
 
 export const GameRoomNameContext = createContext('');
 
-export function GameTableHeader({ practice, publicPlay, finished, title, tableName, path, game, roomId, matchId, onBack, endControl, children, mobileTestIds = false, compact = false, drawerMetadata, showShare = false }: {
+export function GameTableHeader({ loading, practice, publicPlay, finished, title, tableName, path, game, roomId, matchId, onBack, endControl, children, mobileTestIds = false, compact = false, drawerMetadata, showShare = false }: {
+  loading?: boolean;
   practice?: boolean; publicPlay?: boolean; finished?: boolean; tableName?: string; title: string; path?: string; game: string; roomId?: string; matchId?: string; onBack: () => void; endControl?: ReactNode;
   children?: ReactNode | ((closeMenu: () => void) => ReactNode);
   mobileTestIds?: boolean; compact?: boolean; drawerMetadata?: ReactNode; showShare?: boolean;
@@ -60,6 +62,7 @@ export function GameTableHeader({ practice, publicPlay, finished, title, tableNa
   return <>
     {preference && <GamePreferenceSheet choice={preference} close={() => setPreference(undefined)} />}
     <View testID={`${game}-${mobile && mobileTestIds ? 'mobile-' : ''}header`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.borderSubtle }}>
+      <ActivityLine placement="header" active={!!loading} />
       <View style={{flexDirection:'row',alignItems:'center',flexShrink:0}}>
         <BrandLogo />
       </View>

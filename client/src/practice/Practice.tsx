@@ -2,7 +2,7 @@ import { TableExitContext, TableExitIcons } from '../components/TableExitActions
 import { PracticeConfigContext } from '../components/GameMenu';
 import { RoomSheet } from '../components/RoomSheet';
 import { config, fields, options, type Config } from './config';
-import { marriageScores } from './marriage';
+import { MarriageRoundResults } from '../components/MarriageRoundResults';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -314,8 +314,12 @@ export function Practice({
     </RoomSheet>
   );
   const current = round?.config ?? preferences;
-  const scores = round?.game === 'marriage' && finished ? marriageScores(round) : [];
+  const result = match && round?.game === 'marriage' && finished ? snapshot(match, me, avatar) : null;
   function updateSettings(changes: Partial<Config>, nextLevel = round?.difficulty ?? difficulty) {
+    if (changes.scoring) {
+      const preset = config(changes);
+      changes = { ...changes, tunnelaBonus: preset.tunnelaBonus, dubleeBonus: preset.dubleeBonus };
+    }
     const updated = { ...current, ...changes };
     level(nextLevel);
     setPreferences({ ...preferences, ...changes });
@@ -329,6 +333,7 @@ export function Practice({
     return String(value);
   }
   function setting(key: keyof Config) {
+    if (key === 'tunnelaBonus' && current.scoring === 'simple') return null;
     if (key === 'sideShow' && (match ? countFor(match) : count) < 3) return null;
     const title = ui(`rooms.practice_${key}`);
     if (playing && key !== 'speed')
@@ -557,7 +562,10 @@ export function Practice({
                           <Text style={label}>
                             {ui('rooms.practice_winner', { name: round.winners.map(player).join(', ') })}
                           </Text>
-                          {Array.from({ length: countFor(match) }, (_, i) => (
+                          {result?.marriage?.public.scores && (
+                            <MarriageRoundResults snapshot={result} scores={result.marriage.public.scores} />
+                          )}
+                          {round.game !== 'marriage' && Array.from({ length: countFor(match) }, (_, i) => (
                             <View key={i} style={{ ...row, justifyContent: 'space-between' }}>
                               <Text style={label}>{player(i)}</Text>
                               {round.game === 'callbreak' ? (
@@ -565,21 +573,12 @@ export function Practice({
                                   {ui('rooms.practice_bid', { bid: round.bids[i], won: round.won[i] })} ·{' '}
                                   {(round.scores[i] / 10).toFixed(1)}
                                 </Text>
-                              ) : round.game === 'flush' ? (
+                              ) : (
                                 <Text style={detail}>
                                   {round.hands[i].map((face) => physicalLabel('D0:' + face)).join('  ')} ·{' '}
                                   {(round.winners?.includes(i)
                                     ? round.players.reduce((n, p) => n + p.total_contribution, 0)
                                     : 0) - round.players[i].total_contribution}
-                                </Text>
-                              ) : (
-                                <Text style={detail}>
-                                  {round.seats[i].folded
-                                    ? ui('flush.folded')
-                                    : ui(
-                                        round.seats[i].seen ? 'marriage.maal_seen' : 'marriage.maal_not_seen'
-                                      )}{' '}
-                                  · {scores[i]}
                                 </Text>
                               )}
                             </View>

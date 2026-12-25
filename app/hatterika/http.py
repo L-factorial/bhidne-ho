@@ -1,4 +1,4 @@
-"""One independent, fixed-rule table per room. No settlement or ledger writes."""
+"""One independent, fixed-rule table per room. Only all-human matches settle in the room ledger."""
 import asyncio
 import logging
 from asyncio import Lock
@@ -14,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.user import UserIdentity
 from app.players.store import internal_id
 from app.transport.http import current_user
+from app.ledger import InMemoryLedgerStore, PostgresLedgerStore
+from .ledger import room_result
 from .social import RoomTable, Social
 
 PATH = '/hatterika/{room_id}'
@@ -35,11 +37,33 @@ class Bid(BaseModel):
 
 
 class Tables:
-    def __init__(self, pool=None):
+    def __init__(self, pool=None, *, ledger_store=None):
         self.pool = pool
+        self.ledger = ledger_store or (PostgresLedgerStore(pool) if pool else InMemoryLedgerStore())
         self.memory = {}
         self.lock = Lock()
         self.host = None
+
+    async def _record_completion(self, room, table, previous_games, conn=None):
+        if table.games <= previous_games:
+            return
+        result = room_result(room, table)
+        if result is not None:
+            if conn is None:
+                await self.ledger.record_game(result)
+            else:
+                await self.ledger.record_game_in_transaction(conn, result)
+        table.ledger_amounts = {item.player_id: item.amount for item in result.amounts} if result else None
+
+    async def _memory_tick(self, room, table, now):
+        if table.deadline is not None and now < table.deadline:
+            return table
+        # Publish the final reveal only after its ledger write succeeds.
+        updated = table.model_copy(deep=True)
+        updated.tick(now)
+        await self._record_completion(room, updated, table.games)
+        self.memory[room] = updated
+        return updated
 
     @asynccontextmanager
     async def timers(self):
@@ -63,8 +87,8 @@ class Tables:
         if not self.pool:
             async with self.lock:
                 now = time()
-                for table in self.memory.values():
-                    table.tick(now)
+                for room, table in self.memory.items():
+                    await self._memory_tick(room, table, now)
             return
         # Multiple workers can sweep simultaneously. Commands lock the same
         # row, so a timeout cannot overwrite a bid or resolve a round twice.
@@ -79,7 +103,9 @@ class Tables:
             """)).fetchall()
             for room, state, now in rows:
                 table = RoomTable.model_validate(state)
+                previous_games = table.games
                 table.tick(now)
+                await self._record_completion(room, table, previous_games, conn)
                 await conn.execute('UPDATE hatterika_tables SET state=%s WHERE room_id=%s',
                                    (Jsonb(table.model_dump()), room))
 
@@ -143,9 +169,14 @@ class Tables:
                 for p in list(table.seats):
                     if not p.bot and p.user not in members:
                         table.remove(p.user)
-                table.tick(time())
+                if table.seats:
+                    table = await self._memory_tick(room, table, time())
+                previous_games = table.games
+                if isinstance(action, Bid) and len(table.deck) == 1:
+                    table = table.model_copy(deep=True)
                 await self._check_seats(room, user, table, action)
                 await table.apply(room, user, action)
+                await self._record_completion(room, table, previous_games)
                 if table.seats:
                     self.memory[room] = table
                 else:
@@ -189,7 +220,9 @@ class Tables:
                     'SELECT extract(epoch FROM clock_timestamp())::float8')).fetchone()
                 if table.deadline is None:
                     table.schedule(now)
+                previous_games = table.games
                 await table.apply(room, user, action, conn, now=now)
+                await self._record_completion(room, table, previous_games, conn)
                 if table.seats:
                     await conn.execute('''INSERT INTO hatterika_tables(room_id,state) VALUES(%s,%s)
                         ON CONFLICT(room_id) DO UPDATE SET state=EXCLUDED.state''',

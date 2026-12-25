@@ -64,7 +64,7 @@ async def test_callbreak_finalization_uses_original_accounts(database):
     from app.durable_games.public_play import PublicPlay
     from app.durable_games.public_turns import automatic_move, schedule
     from app.durable_games.view_generation import _projection
-    from test_public_play import started
+    from test_public_play import assert_no_room_ledger, started
     pool, *_ = database
     service, players, match = await started(pool,'callbreak',4)
     await service.exit(players[0],match)
@@ -80,6 +80,7 @@ async def test_callbreak_finalization_uses_original_accounts(database):
     assert (await standings(pool,players[0],'callbreak','all'))['me']['rating'] == 985
     assert (await pool.execute('SELECT count(*),sum(delta_milli) FROM public_rating_results')).rows == [(4,0)]
     assert (await service.state(players[2]))['snapshot']['rating'] > 985
+    await assert_no_room_ledger(pool)
 
 
 def test_hatterika_placement_ties_and_table_size():

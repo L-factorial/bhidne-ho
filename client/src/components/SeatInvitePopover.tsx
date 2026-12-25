@@ -72,7 +72,7 @@ export function SeatInvitePopover({session,position,nodes,onClose,onInvite}:{ses
             </View>
           </Pressable>)}
         </ScrollView>}
-        {(busy||suggestions.searching)&&<ActivityLine/>}
+        {(busy||suggestions.searching)&&<ActivityLine placement="overlay"/>}
         {error===ui('feedback.community_rules_required')&&<CommunityRulesEntry session={session} onAccepted={()=>setError('')}/>}
         {!!(error||suggestions.error)&&<Text accessibilityRole="alert" style={{fontSize:12,color:c.danger}}>{error||suggestions.error}</Text>}
         {!busy&&!suggestions.searching&&!suggestions.players.length&&needle.length>=3&&!error&&!suggestions.error&&<Text style={{fontSize:12,color:c.textMuted}}>{ui('rooms.no_matching_players')}</Text>}

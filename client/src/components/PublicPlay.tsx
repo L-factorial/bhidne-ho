@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {Ionicons} from '@expo/vector-icons';
 import {useEffect, useState} from 'react';
 import {BackHandler, Pressable, View} from 'react-native';
@@ -21,6 +22,21 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
 }) {
   const {state, send, error, rejected, busy, expires} = usePublicPlay(session, viewing);
   useEffect(()=>{practiceAlerts?.publicState(state,expires);},[practiceAlerts,state,expires]);
+  const nicknameKey = 'bhidne.public-nickname.v1.' + session.user_id;
+  const [savedName, setSavedName] = useState<string | null>();
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(nicknameKey).catch(() => null).then(name => {
+      if (active) setSavedName(current => current ?? name);
+    });
+    return () => { active = false; };
+  }, [nicknameKey]);
+  // Only remember the accepted queue name, including after a recovered join.
+  useEffect(() => {
+    if (!state?.nickname) return;
+    setSavedName(state.nickname);
+    void AsyncStorage.setItem(nicknameKey, state.nickname).catch(() => {});
+  }, [nicknameKey, state?.nickname]);
   const [now, setNow] = useState(Date.now);
   const status = state?.status;
   const [joining, setJoining] = useState<PublicGame>();
@@ -71,6 +87,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
       style={{width: '100%', maxWidth: 560, alignSelf: 'center', gap: 16, paddingVertical: 16}}>
     {rankings && !match ? <PublicLeaderboard session={session} onBack={() => setRankings(false)}/> : <>
       <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}>
+        <ActivityLine placement="header" active={!match && (!state || busy)} />
         <Pressable accessibilityRole="button" accessibilityLabel={ui('common.back')} onPress={onBack}
           style={{minHeight: 44, minWidth: 44, justifyContent: 'center'}}>
           <Ionicons name="chevron-back" size={25} color={c.text}/>
@@ -83,10 +100,9 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
         </Pressable>}
       </View>
       {!match && !!feedback && <Text accessibilityRole="alert" style={{color:c.danger}}>{feedback}</Text>}
-      {!match && (!state || busy) && <ActivityLine/>}
       {showGames && <Text style={{color:c.textMuted}}>{ui('rooms.public_rules')}</Text>}
       {state?.seated_elsewhere && <Text accessibilityRole="alert" style={{color:c.warning}}>{ui('feedback.leave_first')}</Text>}
-      {joining && !state?.seated_elsewhere && status==='idle' && <PublicNicknameDialog game={joining} busy={busy}
+      {joining && savedName !== undefined && !state?.seated_elsewhere && status==='idle' && <PublicNicknameDialog initialName={savedName} game={joining} busy={busy}
         onJoin={(nickname,id) => send('join',{game:joining,id,nickname})}
         onClose={() => setJoining(undefined)}/>}
       {status==='abandoned' && <>

@@ -7,7 +7,6 @@ import {useLiveEffects} from '../multiplayer/LivePresentationContext';
 import {gameRequestFeedback} from '../multiplayer/gameRequestFeedback';
 import { FittedGameTable } from '../components/FittedGameTable';
 import { flushDoubleLimit, flushPlayerName } from '../multiplayer/flush';
-import {ActivityLine} from '../components/ActivityLine';
 import { WaitingHandArea } from '../components/WaitingHandArea';
 import { ThemeBackdrop } from '../components/ThemeBackdrop';
 import { HandAreaOutline } from '../components/HandAreaOutline';
@@ -234,11 +233,10 @@ export function FlushTable({ onResultClose, snapshot, busy, error: requestError,
   const handCue = gameAttention(snapshot);
   return <View style={[s.page, mobile && { padding: 8, gap: 4 }]} testID="flush-table">
     <ThemeBackdrop />
-    <GameTableHeader practice={snapshot.practice} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} title={ui("rooms.flush")} compact path={snapshot.path} game="flush" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack} mobileTestIds drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
+    <GameTableHeader loading={requestActive || !liveEffects.ready} practice={snapshot.practice} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} title={ui("rooms.flush")} compact path={snapshot.path} game="flush" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack} mobileTestIds drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
       {closeMenu => <FlushMenu snapshot={snapshot} close={closeMenu} rules={() => setRulesExplanationOpen(true)} rulesConfig={() => {setRulesTab('rules');setRulesOpen(true);}} history={() => setBetsOpen(true)}
         poke={() => setPokeOpen(true)} canPoke={social.connected} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl} />}
     </GameTableHeader>
-    <ActivityLine active={requestActive || !liveEffects.ready} />
     <View style={s.mainColumn} testID="flush-main-column">
       <View style={{ flex: 1, minHeight: 0, paddingBottom: snapshot.your_player_id && !ended ? collapsedHandHeight + 12 : 0 }}>
       <GameStats snapshot={snapshot} open={stats.open} onOpen={stats.show} onClose={stats.close}>

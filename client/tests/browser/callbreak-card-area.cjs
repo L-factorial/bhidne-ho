@@ -16,7 +16,12 @@ async function drag(page,source,dx,dy){
   const f=await fixture(browser,'callbreak',4,width,false,s=>{s.private.hand=cards;s.private.legal_cards=['2S'];s.game.turn.player_id=1;});
   const p=f.page,hand=p.getByTestId('player-hand');
   const collapsed=p.getByTestId('hand-attention-collapsed');if(await collapsed.isVisible())await collapsed.click();
+  const grid=hand.getByRole('radio',{name:'Card grid',exact:true});
+  assert.equal(await grid.getAttribute('aria-checked'),'true','dealt hand defaults to grid');
+  const rows=()=>hand.getByTestId(/^callbreak-hand-card-/).evaluateAll(nodes=>new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size);
+  assert.ok([2,3,4].includes(await rows()),'face-down cards start in grid rows');
   await hand.getByRole('button',{name:'Flip all cards',exact:true}).click();
+  assert.equal(await grid.getAttribute('aria-checked'),'true','revealed hand stays in grid');
   await p.getByTestId('callbreak-hand-trick-summary').waitFor();
   assert.equal(await p.getByTestId(/^hand-trick-/).count(),4,'current-play box retained for every player');
   const order=()=>hand.getByTestId(/^callbreak-hand-card-/).evaluateAll(nodes=>nodes.map(n=>n.dataset.testid.replace('callbreak-hand-card-','')));

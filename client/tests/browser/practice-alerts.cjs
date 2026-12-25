@@ -1,3 +1,4 @@
+const { skipPracticeDeclaration } = require('./helpers/practice-declaration.cjs');
 // Local fixtures only. No production session, invites or match writes.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
@@ -56,6 +57,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await tap('practice-bots');
     await tap('practice-marriage');
     await tap('practice-start');
+    await skipPracticeDeclaration(page);
     await id('marriage-stock-spot').waitFor();
     await id('marriage-player-1').getByTestId('player-avatar-image').waitFor();
     await page.waitForFunction(() => document.querySelector('[data-testid="marriage-player-1"] img')?.src.includes('male_07'));

@@ -112,9 +112,10 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
   );
   return <View testID="active-games" style={{ gap: 14, paddingVertical: 16 }}>
     {hasTables && createButton(true)}
-    {refreshing&&loaded&&<ActivityLine/>}
+    {!hasTables && loaded && refreshing && <ActivityLine placement="overlay" />}
     {!!actionError&&<Text accessibilityRole="alert" style={{color:c.danger}}>{actionError}</Text>}
     {hasTables && <><View testID="active-games-heading" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <ActivityLine placement="header" active={refreshing} />
       <Text accessibilityRole="header" style={{ flex: 1, color: c.text, fontFamily: fonts.editorial, fontSize: typography.pageTitle }}>{ui("rooms.available_tables")}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.refresh_active_games")} disabled={refreshing} accessibilityState={{ disabled: refreshing }} onPress={() => setRefresh(v => v + 1)} style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="refresh-outline" size={20} color={refreshing ? c.textMuted : c.accent} /></Pressable>
     </View>
@@ -124,7 +125,7 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
         {loaded && <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontSize: 12 }}>{value === 'all' ? tables.length : tables.filter(table => table.game_type === value).length}</Text>}
       </Pressable>)}
     </View></>}
-    {!!error && isActivityCopy(error) && <ActivityLine />}
+    {!!error && isActivityCopy(error) && <ActivityLine placement="overlay" />}
     {!!error && !isActivityCopy(error) && <View accessibilityRole="alert" testID="active-games-error" style={{ gap: 12, alignItems: 'flex-start', backgroundColor: c.surface, padding: 20, borderRadius: radii.large, borderWidth: 1, borderColor: c.borderSubtle }}>
       <Text style={{ color: c.text, fontFamily: fonts.medium }}>{loaded ? ui("rooms.couldn_t_refresh_tables") : ui("rooms.couldn_t_load_tables")}</Text>
       <Text style={{ color: c.textMuted }}>{loaded ? ui("common.showing_the_last_available_tables_try_refreshing_again") : ui("feedback.check_your_connection_and_try_again")}</Text>{retry}

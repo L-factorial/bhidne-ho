@@ -66,8 +66,6 @@ class PostgresAuthService:
         return UserIdentity(user_id=f"user-{row[0]}")
 
     async def sign_up(self, username: str, password: str, *, email: str | None = None, community_rules_version: str | None = None) -> AccountCredentials:
-        # None supports trusted legacy-account fixtures/imports. Public signup
-        # requires email in SignUpInput and always supplies it explicitly.
         if community_rules_version is not None:
             from app.moderation.policy import RULES_VERSION
             if community_rules_version != RULES_VERSION:

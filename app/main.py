@@ -82,7 +82,6 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
         app.state.presence = PresenceService(rooms)
         app.state.connections = connections
         app.state.database = database
-        app.state.hatterika = hatterika.Tables(database.pool if database else None)
         game_store = (PostgresGameStore(database.pool)
                       if game_runtime_mode == "durable" else InMemoryGameStore())
         app.state.durable_game_runtime = DurableCommandRuntime(game_store)
@@ -94,6 +93,7 @@ def create_app(*, runtime_mode="legacy", distributed_server=None) -> FastAPI:
             PostgresLedgerStore(database.pool) if database else InMemoryLedgerStore(),
             rooms, app.state.player_profiles, notices=app.state.players.store if not database else None,
         )
+        app.state.hatterika = hatterika.Tables(database.pool if database else None, ledger_store=app.state.ledger.store)
         social_store = (PostgresSocialIdentityStore(database.pool, guests, app.state.player_profiles)
                         if database else InMemorySocialIdentityStore(guests, app.state.player_profiles))
         app.state.browser_social_auth = BrowserSocialAuth.from_environment(

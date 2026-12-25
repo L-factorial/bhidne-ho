@@ -11,5 +11,5 @@ exports.openRoomHatterika = async page => {
   await choices.waitFor();
   assert.equal(await choices.getByRole('tab').count(), 4);
   await choices.getByRole('tab', { name: 'Hatterika!' }).click();
-  await page.getByRole('button', { name: 'Open table', exact: true }).click();
+  await create.last().click();
 };

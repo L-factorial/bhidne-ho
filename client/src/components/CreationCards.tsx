@@ -1,4 +1,3 @@
-import {ActivityLine} from './ActivityLine';
 import {SeatReservationNotice} from './SeatReservationNotice';
 import type {PlayTable} from '../multiplayer/playFeed';
 import {useEffect,useState} from 'react';
@@ -46,12 +45,5 @@ export function CreationCards({runtime,kind,roomId,matches=[],onReturn,onRelease
   if(!notices.length)return null;
   return <View style={{gap:10}}>
     {notices.map(item=>runtime&&item.context?.code==='PLAYER_ALREADY_AT_TABLE'&&item.context.room_id&&item.context.match_id?<SeatReservationNotice key={item.id} runtime={runtime} item={item} onReturn={onReturn} onReleased={onReleased}/>:<Text key={item.id} accessibilityRole={item.error?'alert':undefined} accessibilityLiveRegion="polite" style={{color:item.error?colors.danger:colors.textMuted,padding:12}}>{item.error?playerError(item.error):ui('rooms.busy_invitees_skipped',{players:item.skipped?.join(', ')??''})}</Text>)}
-  </View>;
-}
-
-/** Progress is separate from the table catalog and never intercepts navigation. */
-export function CreationActivity({active}:{active:boolean}){
-  return <View testID="creation-bottom-activity" pointerEvents="none" style={{height:3,flexShrink:0,opacity:.6}}>
-    <ActivityLine active={active}/>
   </View>;
 }

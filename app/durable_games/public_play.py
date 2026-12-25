@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from app.adapters.callbreak.host import CallBreakCommandTarget
 from app.games.base import GameCommandRejected
+from app.multiplayer.avatars import avatar_url
 from app.runtime.command_runtime import CommandAccessError, request_fingerprint, validate_concurrency
 from app.test_games.service import HostedGame
 from .callbreak_matchmaking import CallBreakQueue
@@ -122,8 +123,13 @@ class PublicPlay:
                     await db.execute("""UPDATE public_participants SET last_seen=clock_timestamp()
                         WHERE player_id=%s AND match_id=%s AND last_seen<now()-interval '3 seconds'""",
                         (player, identity))
+                # Resolve only preset avatars, keeping profile names out of public play.
+                profiles = await (await db.execute('''SELECT user_id, avatar_id FROM user_profiles
+                    WHERE user_id=ANY(%s::uuid[]) AND avatar_id IS NOT NULL''',
+                    ([UUID(user[5:]) for user in names],))).fetchall()
+                avatars = {f'user-{uid}': avatar_url(preset) for uid, preset in profiles}
                 if 'hatterika' in checkpoint:
-                    view = PublicHatterika.restore(checkpoint).view(f'user-{player}', names, bots)
+                    view = PublicHatterika.restore(checkpoint).view(f'user-{player}', names, bots, avatars)
                     turn = turns.get(view['me'])
                 else:
                     host, game = _projection(checkpoint, names, 0)
@@ -132,6 +138,7 @@ class PublicPlay:
                     # Keep stable game-local identifiers without exposing account IDs.
                     for participant in view['players']:
                         number = participant['player_id']
+                        participant['avatar_url'] = None if number in bots else avatars.get(participant['user_id'])
                         if number in bots:
                             participant['display_name'] = f'Bot {number}'
                         else:

@@ -34,7 +34,7 @@ assert.ok(['localhost','127.0.0.1'].includes(new URL(site).hostname));
   await page.goto(site);
   await page.getByRole('button',{name:'Sign in or sign up',exact:true}).click();
   await page.getByRole('button',{name:'Sign up',exact:true}).click();
-  await page.getByRole('button',{name:'Sign up with username or email',exact:true}).click();
+  await page.getByRole('button',{name:'Sign up with username',exact:true}).click();
   for(const [label,value] of [['Username','signupplayer'],['Email',pending],['Password','original-password'],['Confirm password','original-password']])await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('checkbox',{name:'I agree to the community rules',exact:true}).click();
   await page.getByRole('button',{name:'Create account',exact:true}).click();

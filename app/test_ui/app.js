@@ -178,7 +178,6 @@ function setMode(value) {
   $('signup-rules').hidden = !value;
   $('rules-accepted').required = value;
   $('rules-accepted').checked = false;
-  $('email').required = value;
   $('email').disabled = !value;
   feedback();
 }

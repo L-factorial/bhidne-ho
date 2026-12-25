@@ -2,13 +2,13 @@
 
 Recovery is opt-in at deployment and requires PostgreSQL. Migration 30 adds only
 queue/rate-limit tables; it does not erase accounts, sessions, games or chat.
-Run the normal migration/bootstrap before deploying gateways. Older accounts may
-continue signing in without an email. They enroll from Profile → Recovery email
+Run the normal migration/bootstrap before deploying gateways. Players can sign up
+and sign in without email. They can enroll later from Profile → Recovery email
 using their current password. There is no recovery path for an account without a
 verified email, and no ownership inference or account merge from a claimed address.
 Social-only accounts continue using their identity provider.
 
-When enabled, password signup saves an unverified address and queues verification
+When enabled, password signup with an email saves the address and queues verification
 atomically. Both client runtime entrypoints show a Check your email screen with the
 address, inbox/spam instructions, a resend countdown, Change email, and Continue to
 app. Resend uses the existing account's pending address and authenticated session;

@@ -1,4 +1,4 @@
-"""New signup requires email; legacy login and verified recovery remain separate."""
+"""Signup accepts an optional recovery email. Legacy login and verified recovery remain separate."""
 from uuid import UUID
 from types import SimpleNamespace
 
@@ -20,13 +20,38 @@ async def query(pool, statement, args=()):
         return SimpleNamespace(rows=await (await connection.execute(statement, args)).fetchall())
 
 
-@pytest.mark.parametrize('email', [None, '', '   ', 'invalid', 'x@localhost', 'a..b@example.com',
+@pytest.mark.parametrize('fields', [{}, {'email': None}, {'email': ''}, {'email': '   '}])
+def test_signup_without_email(fields):
+    with TestClient(create_app()) as client:
+        login = dict(username='Player2026', password='original-password')
+        response = client.post('/auth/signup', json=dict(**login, community_rules_version='2026-10-01', **fields))
+        assert response.status_code == 201
+        assert not client.app.state.auth._unverified_emails
+        assert client.post('/auth/signin', json=login).json()['user_id'] == response.json()['user_id']
+
+
+async def test_signup_without_email_can_enroll_later(recovery_database):
+    pool = recovery_database
+    async with application(pool) as (client, _, __):
+        login = dict(username='Player2026', password='original-password')
+        response = await client.post('/auth/signup', json=dict(**login, community_rules_version='2026-10-01'))
+        assert response.status_code == 201
+        user = response.json()['user_id']
+        assert (await client.post('/auth/signin', json=login)).json()['user_id'] == user
+    recovery = PostgresRecoveryService(pool)
+    assert await recovery.email_status(user) == dict(password_account=True, verified_email=None, pending_email=None)
+    assert await recovery.request_reset(login['username']) is None
+    proof = await recovery.enroll_email(user, login['password'], 'player@example.test')
+    await recovery.verify_email(proof.token)
+    assert (await recovery.request_reset(login['username'])).email == 'player@example.test'
+
+
+@pytest.mark.parametrize('email', ['invalid', 'x@localhost', 'a..b@example.com',
     'a@-example.com', 'a@exam_ple.com', 'a\r\nb@example.com', 'a' * 65 + '@example.com'])
-def test_signup_requires_valid_email_without_creating_account(email):
+def test_signup_rejects_invalid_email_without_creating_account(email):
     with TestClient(create_app()) as client:
         payload = dict(community_rules_version='2026-10-01', username='new_player', password='original-password')
-        if email is not None:
-            payload['email'] = email
+        payload['email'] = email
         result = client.post('/auth/signup', json=payload)
         assert result.status_code == 422
         assert any(error['loc'] == ['body', 'email'] for error in result.json()['detail'])

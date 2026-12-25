@@ -1,3 +1,4 @@
+import { useLiveWinOpacity } from '../multiplayer/useLiveWinOpacity';
 import { useHandDrawer } from '../multiplayer/handDrawer';
 import { sessionTime } from '../multiplayer/tableSession';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -10,7 +11,6 @@ import { AppText as Text } from '../components/AppText';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { RulesSheet } from '../components/GameRules';
 import { ExitDialog, TableExitIcons } from '../components/TableExitActions';
-import { ActivityLine } from '../components/ActivityLine';
 import { fonts, ThemeContext, useTheme } from '../theme';
 import { useTableTheme } from '../TableThemeProvider';
 import { ui } from '../i18n/copy';
@@ -18,7 +18,7 @@ import { useUiLanguage } from '../i18n/useUiLanguage';
 import type { Session, Room } from '../multiplayer/session';
 import { useRoundPlayback } from '../hatterika/roundPlayback';
 import { RoomSocial } from '../hatterika/RoomSocial';
-import { useGame } from '../hatterika/table';
+import { signed, useGame } from '../hatterika/table';
 import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
 
 type Props = { room: Room; session: Session };
@@ -103,6 +103,7 @@ export function HatterikaGame({
   }, [playing]);
 
   const active = !!t?.match && !t.finished;
+  const scoreOpacity = useLiveWinOpacity(active || playing);
   const key = t?.match + '-' + t?.rounds.length;
   const reveal = t && (playing || t.finished) ? t.rounds[t.rounds.length - 1] : undefined;
   const winners = t?.players.filter((p) => p.winner).map((p) => name(p, me)) ?? [];
@@ -120,6 +121,7 @@ export function HatterikaGame({
     >
       {active && !playing && children}
       <GameTableHeader
+        loading={busy || (!t && !error)}
         title={ui('hatterika.title')}
         path={path}
         practice={mode === 'practice'}
@@ -175,7 +177,7 @@ export function HatterikaGame({
             ['hatterika.clashes', 'hatterika.clashesHelp'],
             ['hatterika.scoring', 'hatterika.scoringHelp'],
             ['hatterika.carryRule', 'hatterika.carryHelp'],
-            ['hatterika.winning', 'hatterika.winningHelp'],
+            ['hatterika.winning', mode === 'room' ? 'hatterika.roomWinningHelp' : 'hatterika.winningHelp'],
           ]}
         />
       )}
@@ -191,9 +193,7 @@ export function HatterikaGame({
           <Text accessibilityRole="alert" style={{ color: c.warning }}>{ui('feedback.leave_first')}</Text>
           <Button label={ui('common.back_to_room')} onPress={close} />
         </View>
-      ) : !t ? (
-        <ActivityLine />
-      ) : (
+      ) : !t ? null : (
         <>
           {t.seated && (
             <View
@@ -234,14 +234,14 @@ export function HatterikaGame({
           <View style={{ flex: 1, minHeight: 0 }}>
             <View style={{ flex: 1, minHeight: 0, marginBottom: active && t.seated && !reveal ? 72 : 0 }}>
               <FittedGameTable testID="hatterika-play-viewport">
-                <Board table={t} me={me} reveal={reveal} playback={playback} />
+                <Board scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
               </FittedGameTable>
               {mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
                 end={t.host && active ? () => setSheet('end') : undefined} />
                 : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />}
             </View>
             {active && t.seated && !reveal && (
-              <Hand key={key} open={tray.open} onToggle={tray.toggle} me={me} table={t} busy={busy} submit={(card) => void send('bid', card)} />
+              <Hand scoreOpacity={scoreOpacity} key={key} open={tray.open} onToggle={tray.toggle} me={me} table={t} busy={busy} submit={(card) => void send('bid', card)} />
             )}
           </View>
           {t.finished && !playing && (
@@ -249,6 +249,8 @@ export function HatterikaGame({
               {ui(winners.length > 1 ? 'hatterika.shared' : 'hatterika.winners', {
                 names: winners.join(', '),
               })}
+              {mode === 'room' && t.ledger_amount != null &&
+                ' · ' + ui('hatterika.ledgerChange', { amount: signed(t.ledger_amount) })}
             </Text>
           )}
           {!playing && (!active || !t.seated) && (

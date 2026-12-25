@@ -66,7 +66,7 @@ export function MarriageWinPanel({ hand, shown, initialTunnelas = [], maal, rout
     <Text style={{ ...text, color: c.textMuted }}>{ui(maal?"marriage.show_help":"marriage.unseen_finish_help")}</Text>
     {!!choice && !allowed && !checking && <Text style={{ ...text, color: c.textMuted }}>{ui("marriage.you_can_show_marriage_when_finishing_is_allowed_on_your_turn")}</Text>}
     {!!error && <Text activity accessibilityRole="alert" style={{ color: c.danger }}>{uiLabel(error, 'feedback')}</Text>}
-    {busy&&<ActivityLine/>}
+    {busy&&<ActivityLine placement="overlay"/>}
     {button(ui(maal?"marriage.show_marriage":"marriage.win_without_maal"), () => { if (allowed && choice) submit('FINISH', choice.pairs ? {pairs:choice.pairs,discard_card_id:choice.discard_card_id} : choice.winning_pair ? { winning_pair: choice.winning_pair } : { melds: choice.melds, discard_card_id: choice.discard_card_id }); }, !allowed, true)}
   </View>;
 }

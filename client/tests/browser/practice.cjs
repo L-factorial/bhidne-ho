@@ -1,3 +1,4 @@
+const { skipPracticeDeclaration } = require('./helpers/practice-declaration.cjs');
 // Run against a local web export. Guests must not make gameplay requests.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
@@ -40,6 +41,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await tap('practice-count-2');
     await tap('practice-start');
     await id('marriage-play-viewport').waitFor();
+    await skipPracticeDeclaration(page);
     assert.equal(await page.getByText('Table summary', { exact: true }).count(), 0);
     await id('marriage-player-1').getByTestId('player-avatar-image').waitFor();
     await config();
@@ -56,7 +58,10 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await tap('marriage-discard-action');
     await id('marriage-stock-spot').waitFor();
     await page.waitForFunction(
-      () => JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.marriage.revision >= 5
+      () => {
+        const game = JSON.parse(localStorage.getItem('bhidne.practice.v1.guest')).saved.marriage;
+        return game.revision >= 6 && game.round.turn === 0;
+      }
     );
     await id('hand-attention-expanded').waitFor();
     await tap('game-stats-toggle');
@@ -75,7 +80,15 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8194';
     await tap('practice-resume');
     await id('marriage-stock-spot').waitFor();
     assert.deepEqual((await save()).saved.marriage, saved);
-    await openExit();
+    if (await id('hand-attention-collapsed').isVisible()) await tap('hand-attention-collapsed');
+    await page.getByRole('button', { name: 'Fold', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm fold', exact: true }).click();
+    await id('round-results-table').waitFor();
+    const botMaal = Number(await id('result-maal-2').innerText());
+    assert.equal(Number(await id('result-points-1').innerText()), -10 - botMaal);
+    assert.equal(Number(await id('result-points-2').innerText()), 10 + botMaal);
+    await tap('result-player-2');
+    await id('result-hand-2').waitFor();
     await tap('practice-change');
     await tap('practice-callbreak');
     await tap('practice-settings');

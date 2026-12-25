@@ -30,7 +30,10 @@ const assert = require('node:assert/strict');
       t.card = -4;
       t.hand = t.hand.slice(1);
       game.bots = game.bots.map(() => [...t.hand]);
-      t.players.forEach(p => p.locked = false);
+      t.players.forEach((p, i) => {
+        p.locked = false;
+        p.points = [12, -5, 0, 3][i];
+      });
       localStorage.setItem(k, JSON.stringify(game));
     }, key);
     await page.reload();
@@ -56,7 +59,30 @@ const assert = require('node:assert/strict');
     for (const card of [2, 3]) {
       const expected = card === 2 ? high : ['+2', '-3', '-1', 'Lowest bid loses points'];
       await check(board, ...expected);
-      if (card === 2) await id('hand-attention-collapsed').click();
+      if (card === 2) {
+        await id('hand-attention-collapsed').click();
+        const scores = id(/^hatterika-(tray-)?points-/);
+        await id('hatterika-tray-points-0').waitFor();
+        for (const prefix of ['hatterika-points-', 'hatterika-tray-points-']) {
+          const labels = id(new RegExp('^' + prefix));
+          assert.deepEqual(await labels.allTextContents(), ['+12', '-5', '0', '+3']);
+          const colors = await labels.evaluateAll(nodes => nodes.map(n => getComputedStyle(n).color));
+          assert.equal(new Set(colors).size, 3);
+        }
+        const opacity = () => scores.evaluateAll(nodes => nodes.map(n => Number(getComputedStyle(n).opacity)));
+        const samples = [];
+        for (let i = 0; i < 8; i++) {
+          samples.push(await opacity());
+          await page.waitForTimeout(120);
+        }
+        for (let i = 0; i < 8; i++) {
+          const values = samples.map(frame => frame[i]);
+          assert.ok(Math.max(...values) - Math.min(...values) > .2, 'each score pulses');
+        }
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await page.waitForTimeout(350);
+        assert.deepEqual(await opacity(), Array(8).fill(1));
+      }
       await check(id('hatterika-tray'), ...expected);
       await id('hatterika-card-' + card).click();
       await capture('drawer-' + card);

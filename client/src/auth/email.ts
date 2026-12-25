@@ -12,3 +12,12 @@ export function validSignupEmail(value: string): boolean {
     && labels.length >= 2
     && labels.every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
 }
+
+export function validOptionalEmail(value: string): boolean {
+  return !value.trim() || validSignupEmail(value);
+}
+
+export function signupEmailFields(value: string) {
+  const email = value.trim();
+  return email ? { email } : {};
+}

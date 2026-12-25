@@ -14,7 +14,9 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8127';
     initial=structuredClone(s);
    });
    const p=f.page,flip=p.getByTestId('dealer-flip-card');
-   await flip.waitFor();assert.equal(await flip.isEnabled(),true);
+   // The button mounts before the first snapshot has finished synchronizing.
+   await flip.click({trial:true});
+   assert.equal(await flip.isEnabled(),true);
    let finishAction,finishRead,started=false,submits=0,chosen;
    const actionGate=new Promise(resolve=>finishAction=resolve),readGate=new Promise(resolve=>finishRead=resolve);
    const latest=structuredClone(initial);latest.game.revision=1;latest.game.turn.player_id=2;
@@ -37,9 +39,9 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8127';
    const during=await flip.boundingBox();assert.equal(during.width,before.width);assert.equal(during.height,before.height);
    const opacity=[];
    for(let i=0;i<4;i++){opacity.push(await line.locator(':scope > div').evaluate(n=>Number(getComputedStyle(n).opacity)));await p.waitForTimeout(250);}
-   assert.ok(Math.max(...opacity)-Math.min(...opacity)>.1,'fading line animates');
+   assert.ok(Math.max(...opacity)-Math.min(...opacity)>.1,'progress dots animate');
    finishAction();await p.waitForTimeout(500);
-   assert.equal(await line.isVisible(),true,'line stays while refreshed snapshot is pending');
+   assert.equal(await line.isVisible(),true,'progress stays while refreshed snapshot is pending');
    assert.equal(await p.getByRole('alert').count(),0);
    await p.screenshot({path:`/private/tmp/bhidne-dealer-recovery-${width}.png`});
    finishRead();await p.getByTestId('dealer-pick-1').waitFor();await line.waitFor({state:'hidden'});

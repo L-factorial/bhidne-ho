@@ -168,11 +168,11 @@ export function RoomLedger({ roomId, session, embedded = false, transport, targe
   </>;
   const date = (value?: string) => value && Number.isFinite(Date.parse(value))
     ? new Date(value).toLocaleString(uiLanguage === 'ne' ? 'ne-NP' : 'en-US', {month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}) : '—';
-  const tableLabel = (table: Table) => `${gameLabel(table.game_type || table.games[0]?.game_type || '')} · ${table.table_name || t('ledger.tableName')}`;
+  const tableLabel = (table: Table) => table.game_type === 'hatterika' ? gameLabel(table.game_type) : `${gameLabel(table.game_type || table.games[0]?.game_type || '')} · ${table.table_name || t('ledger.tableName')}`;
   const tableHeader = (table: Table, onPress: () => void, isExpanded?: boolean) => <Pressable accessibilityRole="button"
     accessibilityState={isExpanded === undefined ? undefined : {expanded:isExpanded}} onPress={onPress} style={styles.tableHeader}>
     <View style={{flex:1,minWidth:0,gap:6}}><Text style={styles.name}>{tableLabel(table)}</Text>
-      <Text style={styles.muted}>{ui('ledger.created_at', {date:date(table.created_at)})}</Text>
+      <Text style={styles.muted}>{ui('ledger.created_at', {date:date(table.created_at ?? table.games[0]?.created_at)})}</Text>
       <Text style={styles.muted}>{table.game_count === 1 ? ui('ledger.one_game') : ui('ledger.count_games',{count:table.game_count})}</Text></View>
     <Ionicons name={isExpanded === undefined ? 'chevron-forward' : isExpanded ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textMuted}/>
   </Pressable>;
@@ -183,13 +183,13 @@ export function RoomLedger({ roomId, session, embedded = false, transport, targe
       <Text style={styles.name}>{t('ledger.section')}</Text><Text style={styles.name}>{open ? '−' : '+'}</Text>
     </Pressable>}
     {(embedded || open) && <>
-      {refreshing&&<ActivityLine/>}
+      {refreshing&&<ActivityLine placement="overlay"/>}
       {!!error && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error,'feedback')}</Text>}
       {tab === 'tables' && detail ? <View testID="ledger-table-detail" style={{gap:12}}>
         <Pressable accessibilityRole="button" accessibilityLabel={ui('ledger.back_to_tables')} onPress={() => setSelectedTable(undefined)} style={styles.row}>
           <Ionicons name="arrow-back" size={24} color={colors.accent}/><Text style={styles.link}>{ui('ledger.back_to_tables')}</Text>
         </Pressable>
-        <Text style={styles.title}>{tableLabel(detail)}</Text><Text style={styles.muted}>{ui('ledger.created_at',{date:date(detail.created_at)})}</Text>
+        <Text style={styles.title}>{tableLabel(detail)}</Text><Text style={styles.muted}>{ui('ledger.created_at',{date:date(detail.created_at ?? detail.games[0]?.created_at)})}</Text>
         <View accessibilityRole="tablist" style={styles.tabs}>{(['session','games','personal'] as const).map(value => <Pressable key={value} accessibilityRole="tab" aria-selected={detailTab === value}
           accessibilityState={{selected:detailTab === value}} onPress={() => setDetailTab(value)} style={styles.tab}>
           <Text style={[styles.tabText,detailTab === value && styles.selectedText]}>{ui(value === 'session' ? 'ledger.entire_session' : value === 'games' ? 'ledger.games_breakdown' : 'ledger.my_settlement')}</Text>

@@ -75,7 +75,7 @@ export function snapshot(m: Match, name: string, profile?: string | null): RoomS
     practice: true,
     game_type: s.game,
     match_id: m.id,
-    status: s.game === 'flush' && s.winners ? 'finished' : 'playing',
+    status: s.game !== 'callbreak' && s.winners ? 'finished' : 'playing',
     capacity,
     your_player_id: 1,
     players: Array.from({ length: capacity }, (_, i) => ({
@@ -180,7 +180,8 @@ export function restore(raw: string | null): Progress {
       m.round.turn >= count
     )
       continue;
-    s.config = config(s.config);
+    // Call Break saves from before configurable match lengths lasted one deal.
+    s.config = config(s.config ?? (game === 'callbreak' ? { deals: 1 } : undefined));
     m.bots = restoreBots(m.bots, count - 1);
     snapshot(m, '');
     result.saved[game] = m;

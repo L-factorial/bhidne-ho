@@ -33,6 +33,7 @@ class RoomTable(Table):
     events: list[dict] = Field(default_factory=list)
 
     deadline: float | None = None
+    ledger_amounts: dict[str, int] | None = None
 
     def schedule(self, now):
         if self.deck:
@@ -64,6 +65,7 @@ class RoomTable(Table):
 
     def _reset(self):
         super()._reset()
+        self.ledger_amounts = None
         self.events.clear()
         self.deadline = None
 
@@ -120,6 +122,8 @@ class RoomTable(Table):
 
     def project(self, user, blocked=()):
         view = self.view(user)
+        if view['finished'] and view['seated'] and self.ledger_amounts is not None:
+            view['ledger_amount'] = self.ledger_amounts.get(user, 0)
         if self.match and view['seated']:
             now = int(time() * 1000)
             view['social'] = [dict(e) for e in self.events if e['expires_at'] > now

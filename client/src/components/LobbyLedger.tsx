@@ -59,7 +59,7 @@ export function LobbyLedger({session, onOpenRoom,active=true}: {active?:boolean;
   return <View testID="lobby-ledger" style={{gap: 16, paddingVertical: 18}}>
     <Text style={{fontFamily: fonts.display, fontSize: 24, color: colors.text, textAlign: 'center'}}>{ui('ledger.ledger')}</Text>
     <Text style={{fontFamily: fonts.body, fontSize: 12, color: colors.textMuted, textAlign: 'center'}}>{ui('ledger.pending_rooms')}</Text>
-    {refreshing&&rooms!==undefined&&<ActivityLine/>}
+    {refreshing&&rooms!==undefined&&<ActivityLine placement="overlay"/>}
     {!!error && <View style={{gap: 8, alignItems: 'center'}}>
       <Text activity accessibilityRole="alert" style={{color: colors.danger}}>{error}</Text>
       <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)} style={{minHeight: 44, justifyContent: 'center'}}><Text style={{color: colors.accent}}>{ui('common.retry')}</Text></Pressable>

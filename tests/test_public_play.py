@@ -6,6 +6,25 @@ from app.models.action import ReliableActionCommand
 from test_checkpoint_store import database
 
 
+async def assert_no_room_ledger(pool):
+    for table in ('ledger_games', 'game_ledger_entries', 'settlement_batches', 'settlement_transfers'):
+        assert not (await pool.execute(f'SELECT 1 FROM {table} LIMIT 1')).rows, table
+
+
+def test_public_nickname_length():
+    from app.durable_games.matchmaking import clean_nickname
+    from app.durable_games.transport import JoinRequest
+    from pydantic import ValidationError
+
+    name = 'A' * 20
+    request = JoinRequest(game='marriage', id=uuid4(), nickname=name)
+    assert clean_nickname(request.nickname) == name
+    with pytest.raises(ValidationError):
+        JoinRequest(game='marriage', id=uuid4(), nickname=name + 'B')
+    with pytest.raises(ValueError):
+        clean_nickname(name + 'B')
+
+
 @pytest.mark.parametrize('game,n', [('marriage',2), ('callbreak',4)])
 async def test_start_and_recover(database, game, n):
     pool, *_ = database
@@ -15,6 +34,8 @@ async def test_start_and_recover(database, game, n):
     aliases = ['हिमाल', 'हिमाल', 'Red Panda', 'River']
     for i, p in enumerate(players):
         await pool.execute("INSERT INTO user_profiles(user_id,display_name) VALUES (%s,'Secret Profile')", (p,))
+        if i == 0:
+            await pool.execute("UPDATE user_profiles SET avatar_id='female_03' WHERE user_id=%s", (p,))
         assert await queue.join(p, uuid4(), nickname=aliases[i])
     for p in players:
         state = await service.state(p)
@@ -30,6 +51,7 @@ async def test_start_and_recover(database, game, n):
     assert view['your_player_id'] == 1
     assert all(str(p) not in str(view) for p in players)
     assert 'Secret Profile' not in str(view)
+    assert [p['avatar_url'] for p in view['players']] == ['preset:female_03'] + [None] * (n - 1)
     assert [p['display_name'] for p in view['players']] == ['हिमाल', 'हिमाल #2', *aliases[2:n]]
     assert (await service.state(players[-1]))['snapshot']['players'] == view['players']
     assert (await (await pool.execute('SELECT display_name FROM user_profiles WHERE user_id=%s',
@@ -63,6 +85,7 @@ async def test_start_and_recover(database, game, n):
     await service.exit(players[0], UUID(state['match_id']))
     assert (await service.state(players[0]))['status']=='idle'
     assert (await service.state(players[1]))['status']==('finished' if game=='marriage' else 'playing')
+    await assert_no_room_ledger(pool)
 
 
 @pytest.mark.parametrize('game,count', [('callbreak', 4), ('hatterika', 5)])
@@ -267,11 +290,13 @@ async def test_sweep_preserves_other_players_clocks_and_ignores_repeat(database)
     assert (await service.state(players[1]))['status'] == 'playing'
 
 
-async def test_hatterika_public(database):
+@pytest.mark.parametrize('tie', [True, False])
+async def test_hatterika_public(database, tie):
     pool, *_ = database
     service = PublicPlay(pool)
     queue = service.queues['hatterika']
     a, b = UUID(int=1), UUID(int=2)
+    await pool.execute("INSERT INTO user_profiles(user_id,avatar_id) VALUES (%s,'male_04')", (a,))
     for player in (a, b):
         assert await queue.join(player, uuid4(), nickname='Panda')
     for player in (a, b):
@@ -290,26 +315,35 @@ async def test_hatterika_public(database):
         await service.act(a, bid)
         view = (await PublicPlay(pool).state(b))['hatterika']
         assert not any(str(p) in str(view) for p in (a,b))
+        assert [p['avatar'] for p in view['players']] == ['preset:male_04', None]
         assert view['bid'] is None and view['players'][0]['locked']
         assert len(view['rounds']) == i
         if not i:
             with pytest.raises(DurableGameConflict):
                 await service.act(a, command(i, 2))
-        await service.act(b, command(i, i+1))
+        # Carry 13 prizes, then give B the higher bid on at least 30 points.
+        card = i+1 if tie or i < 13 else 28-i
+        await service.act(b, command(i, card))
     result = await service.state(a)
     assert result['status'] == 'finished'
-    assert result['hatterika']['rating_change'] == 0
-    assert result['hatterika']['rounds'][-1]['bids'] == {'1':15, '2':15}
-    assert all(p['winner'] for p in result['hatterika']['players'])
+    view = result['hatterika']
+    assert view['rating_change'] == (0 if tie else -15)
+    assert view['rounds'][-1]['bids'] == {'1':15, '2':15 if tie else 14}
+    assert [p['winner'] for p in view['players']] == [tie, True]
+    assert 'ledger_amount' not in view
+    await assert_no_room_ledger(pool)
 
 
 async def test_hatterika_bot_takeover_and_forfeit(database):
     pool, *_ = database
     service, (a, b), match = await started(pool, 'hatterika', 2)
+    await pool.execute("INSERT INTO user_profiles(user_id,avatar_id) VALUES (%s,'female_02')", (b,))
+    assert (await service.state(a))['hatterika']['players'][1]['avatar'] == 'preset:female_02'
     await expire_turn(pool, match, 2)
     assert (await service.state(b))['hatterika']['public_misses'] == 1
     await service.exit(b, match)
-    assert (await service.state(a))['hatterika']['players'][1]['bot']
+    replacement = (await service.state(a))['hatterika']['players'][1]
+    assert replacement['bot'] and replacement['avatar'] is None
     for i in range(15):
         if i:
             await expire_turn(pool, match, 2)
@@ -320,3 +354,4 @@ async def test_hatterika_bot_takeover_and_forfeit(database):
     assert sorted(r['bids']['2'] for r in view['rounds']) == list(range(1, 16))
     assert (await pool.execute('SELECT forfeited, delta_milli FROM public_rating_results ORDER BY player_id')).rows == [
         (False, 15000), (True, -15000)]
+    await assert_no_room_ledger(pool)

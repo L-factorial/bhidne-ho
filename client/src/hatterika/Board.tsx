@@ -54,6 +54,32 @@ export function name(p: Player, me: string) {
   // Room and public bots have numeric seat labels. Practice bots have names.
   return p.bot && /^\d+$/.test(p.name) ? ui('hatterika.bot', { number: p.name }) : p.name;
 }
+
+function PlayerScore({ player, me, points, opacity, tray = false }: {
+  player: Player;
+  me: string;
+  points: number;
+  opacity: Animated.Value;
+  tray?: boolean;
+}) {
+  const { colors: c } = useTheme();
+  const color = points > 0 ? c.gain : points < 0 ? c.loss : c.warning;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', maxWidth: '100%', gap: 3 }}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: c.text, fontFamily: fonts.medium, fontSize: 13 }}>
+        {name(player, me)}
+      </Text>
+      <Animated.Text
+        testID={(tray ? 'hatterika-tray-points-' : 'hatterika-points-') + player.id}
+        numberOfLines={1}
+        style={{ opacity, color, flexShrink: 0, fontFamily: fonts.medium, fontSize: 14, fontVariant: ['tabular-nums'] }}
+      >
+        {signed(points)}
+      </Animated.Text>
+    </View>
+  );
+}
+
 export function Summary({
   table: t,
   me,
@@ -277,6 +303,7 @@ function BidHint({ value, onTable = false, compact = false }: { value: number; o
 }
 
 export function Board({
+  scoreOpacity,
   table: t,
   me,
   reveal,
@@ -286,6 +313,7 @@ export function Board({
   me: string;
   reveal?: Reveal;
   playback?: Playback;
+  scoreOpacity: Animated.Value;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const social = useTableSocial();
@@ -448,18 +476,7 @@ export function Board({
                     gap: 4,
                   }}
                 >
-                  <Text numberOfLines={1} style={[text, { flexShrink: 1 }]}>
-                    {name(p, me)}
-                  </Text>
-                  <Text
-                    testID={'hatterika-points-' + p.id}
-                    style={[
-                      text,
-                      { color: receives && landed ? outcomeColor : points < 0 ? c.danger : c.text },
-                    ]}
-                  >
-                    {signed(points)}
-                  </Text>
+                  <PlayerScore player={p} me={me} points={points} opacity={scoreOpacity} />
                 </View>
               </View>
               {hasSlot && (
@@ -592,6 +609,7 @@ export function Board({
 }
 
 export function Hand({
+  scoreOpacity,
   table: t,
   busy,
   me,
@@ -599,6 +617,7 @@ export function Hand({
   open,
   onToggle,
 }: {
+  scoreOpacity: Animated.Value;
   open: boolean;
   onToggle: () => void;
   table: Table;
@@ -650,9 +669,7 @@ export function Hand({
           <View style={{ flexDirection: 'row' }}>
             {t.players.map((p) => (
               <View key={p.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-                <Text numberOfLines={1} style={{ color: c.text }}>
-                  {name(p, me)}
-                </Text>
+                <PlayerScore player={p} me={me} points={p.points} opacity={scoreOpacity} tray />
                 <View
                   testID={p.locked ? 'hatterika-tray-back' : 'hatterika-tray-empty'}
                   style={{

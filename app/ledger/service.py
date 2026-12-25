@@ -13,9 +13,15 @@ def sorted_balances(values):
             sorted(values.items(), key=lambda row: (-row[1], row[0])) if amount]
 
 
-def transfer_plan(balances):
+def transfer_plan(balances, *, single_game_type=None):
     creditors = [[player, amount] for player, amount in sorted(balances.items()) if amount > 0]
     debtors = [[player, -amount] for player, amount in sorted(balances.items()) if amount < 0]
+    # Preserve each one-unit payment in a shared win. Multiple games still
+    # settle their combined outstanding balances using the normal table plan.
+    if (single_game_type == 'hatterika'
+            and all(amount == len(creditors) for _, amount in debtors)
+            and all(amount == len(debtors) for _, amount in creditors)):
+        return [(payer, payee, 1) for payer, _ in debtors for payee, _ in creditors]
     transfers = []
     payer = payee = 0
     while payer < len(debtors) and payee < len(creditors):
@@ -63,13 +69,14 @@ class LedgerService:
                 table["balances"][player] += amount
         for table in tables.values():
             outstanding = defaultdict(int)
-            for game in table["games"]:
-                if not game["settled"]:
-                    for row in game["balances"]: outstanding[row["player_id"]] += row["amount"]
+            pending = [game for game in table["games"] if not game["settled"]]
+            for game in pending:
+                for row in game["balances"]: outstanding[row["player_id"]] += row["amount"]
+            kind = table["game_type"] if len(pending) == 1 else None
             table["record_balances"] = record_balances(table["balances"])
             table["balances"] = sorted_balances(table["balances"])
             table["suggested_transfers"] = [{"payer_id": a, "payee_id": b, "amount": n}
-                                                for a, b, n in transfer_plan(outstanding)]
+                                                for a, b, n in transfer_plan(outstanding, single_game_type=kind)]
             table["transactions"] = [dict(transfer, batch_id=batch["batch_id"], scope=batch["scope"])
                                      for batch in batches if batch["table_id"] == table["table_id"]
                                      for transfer in batch["transfers"]]
@@ -124,7 +131,7 @@ class LedgerService:
             for row in game["amounts"]: balances[row["player_id"]] += row["amount"]
         if not balances.get(user_id):
             raise PermissionError("Only a player with an outstanding balance may start this settlement.")
-        transfers = transfer_plan(balances)
+        transfers = transfer_plan(balances, single_game_type=games[0]["game_type"] if len(games) == 1 else None)
         if not transfers:
             raise ValueError("This scope has no outstanding balance.")
         return await self.store.create_batch(room_id, user_id, request, games,

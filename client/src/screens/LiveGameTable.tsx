@@ -2,7 +2,6 @@ import {gameControlStyle as gameButtonStyle,gameControlText} from '../gameContro
 import {CutDeckActions} from '../components/CutDeckActions';
 import {useLiveEffects} from '../multiplayer/LivePresentationContext';
 import {CallBreakSummary} from '../components/CallBreakSummary';
-import {ActivityLine} from '../components/ActivityLine';
 import {gameRequestFeedback} from '../multiplayer/gameRequestFeedback';
 import { FittedGameTable } from '../components/FittedGameTable';
 import { WaitingHandArea } from '../components/WaitingHandArea';
@@ -114,7 +113,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
   const [draggingCard, setDraggingCard] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-  const [handView, setHandView] = useState<HandView>("fan");
+  const [handView, setHandView] = useState<HandView>("grid");
   const [collapsedHandHeight, setCollapsedHandHeight] = useState(93);
   const [pokeTarget, setPokeTarget] = useState<number | null | undefined>(undefined);
   const [pokeNotice, setPokeNotice] = useState<{ player: string | null; at: number } | null>(null);
@@ -142,11 +141,11 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
   function act(command: string, payload?: object) {
     if (!busy) onAction(command, payload);
   }
-  const header = <><GameTableHeader practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
+  const header = <GameTableHeader loading={requestActive || !liveEffects.ready} practice={snapshot.practice} publicPlay={snapshot.public_play} finished={snapshot.status === 'finished'} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} compact game="callbreak" title={ui("rooms.call_break")} path={snapshot.path} roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack}
     drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
     {close => <GameMenu snapshot={snapshot} close={close} back={onBack} tableControl={tableControl} leaveControl={lobbyControl} endControl={endControl}
       rules={() => setRulesOpen(true)} rulesConfig={() => setConfigOpen(true)} poke={() => setPokeTarget(null)} pokePlayer={setPokeTarget} canPoke={social.connected} />}
-  </GameTableHeader><ActivityLine active={requestActive || !liveEffects.ready} /></>;
+  </GameTableHeader>;
   const gameRules = <><GameRules snapshot={snapshot} visible={rulesOpen} onClose={() => setRulesOpen(false)} /><GameDetails configOpen={configOpen} onCloseConfig={() => setConfigOpen(false)} snapshot={snapshot} busy={busy} onSave={onSave} menu /></>;
   const socialOverlay = !snapshot.public_play && !ended && pokeTarget !== undefined && <PokeComposer recipient={pokeTarget} recipientName={snapshot.players?.find(p => p.player_id === pokeTarget)?.display_name} phrases={social.phrases} connected={social.connected}
     onClose={() => setPokeTarget(undefined)} onSave={social.save} onSend={async text => {

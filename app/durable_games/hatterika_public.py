@@ -41,12 +41,12 @@ class PublicHatterika:
         return dict(data=dict(match_id=self.match_id, game_type='hatterika'),
                     hatterika=self.table.model_dump())
 
-    def view(self, user, names, bots):
+    def view(self, user, names, bots, avatars):
         ids = {u: str(i) for i, u in enumerate(self.users, 1)}
         view = self.table.view(user)
         view.update(me=ids[user], host=False)
         for i, seat in enumerate(view['players'], 1):
-            seat.update(id=str(i), bot=i in bots, avatar=None,
+            seat.update(id=str(i), bot=i in bots, avatar=None if i in bots else avatars.get(seat['id']),
                         name=str(i) if i in bots else names.get(seat['id'], f'Player {i}'))
         view['rounds'] = [dict(r, recipient=ids.get(r['recipient']),
                                bids={ids[u]: card for u, card in r['bids'].items()})

@@ -78,9 +78,9 @@ class SignUpInput(AccountInput, GuestInput):
             raise ValueError('Accept the current community rules before creating your account.')
         return value
 
-    email: str = Field(min_length=3, max_length=254)
+    email: str | None = Field(default=None, max_length=254)
 
     @field_validator('email')
     @classmethod
-    def validate_email(cls, value: str) -> str:
-        return normalize_recovery_email(value)
+    def validate_email(cls, value: str | None) -> str | None:
+        return normalize_recovery_email(value) if value and value.strip() else None

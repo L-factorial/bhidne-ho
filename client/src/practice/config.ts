@@ -2,7 +2,7 @@ import type { Game } from './cards.ts';
 
 export const options = {
   speed: ['normal', 'fast', 'slow'],
-  declarations: [false, true],
+  declarations: [true, false],
   seenOnly: [true, false],
   scoring: ['standard', 'house', 'simple'],
   tunnelaBonus: [0, 5, 10],
@@ -24,10 +24,12 @@ export const fields: Record<Game, (keyof Config)[]> = {
   flush: ['boot', 'blind', 'raises', 'blindShow', 'sideShow'],
 };
 export function config(input?: Partial<Config>): Config {
+  const bonus = input?.scoring === 'house' ? 5 : 0;
+  const defaults: Partial<Config> = { deals: 5, tunnelaBonus: bonus, dubleeBonus: bonus };
   return Object.fromEntries(
     Object.entries(options).map(([key, values]) => {
       const value = input?.[key as keyof Config];
-      return [key, values.find((v) => v === value) ?? values[0]];
+      return [key, values.find((v) => v === value) ?? defaults[key as keyof Config] ?? values[0]];
     })
   ) as Config;
 }

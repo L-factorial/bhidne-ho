@@ -32,7 +32,7 @@ class QueueRequest(Record):
 
 
 class JoinRequest(QueueRequest):
-    nickname: str = Field(max_length=80)
+    nickname: str = Field(max_length=20)
 
 
 class Submission(Record):

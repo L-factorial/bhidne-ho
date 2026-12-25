@@ -14,6 +14,8 @@ async function visibility(page,hidden){await page.evaluate(hidden=>{
   const p=f.page;await p.getByTestId('flush-arena').waitFor();
   // Let the initial read finish and establish the silent presentation baseline.
   await p.getByTestId('activity-line').waitFor({state:'hidden'});
+  const arena = p.getByTestId('flush-arena');
+  const baseline = await arena.boundingBox();
   const poke=(id,text)=>({type:'ROOM_POKE',id,room_id:'room',match_id:initial.match_id,
    sender_id:'u1',sender_name:'Player 2',sender_player_id:2,recipient_id:null,
    recipient_player_id:null,scope:'table',text,expires_at:Date.now()+5000});
@@ -29,14 +31,27 @@ async function visibility(page,hidden){await page.evaluate(hidden=>{
   // Delayed foreground reads must not re-arm effects using the old snapshot.
   let release;const gate=new Promise(resolve=>release=resolve);
   await p.route(site+'/test-games/room**',async route=>{await gate;await route.fallback();});
+  if (width === 1280) await p.emulateMedia({reducedMotion:'reduce'});
   await visibility(p,false);
-  await p.getByTestId('activity-line').first().waitFor();
+  const progress = p.getByTestId(/^flush-(mobile-)?header$/).getByTestId('activity-line');
+  await progress.waitFor();
+  await p.waitForFunction(() => { const tint=document.querySelector('[data-testid="flush-table"] [data-testid="activity-line"] > div'); return tint && Number(getComputedStyle(tint).opacity) > .3; });
+  if (width === 1280) {
+    const opacity = () => progress.locator(':scope > div').evaluate(n => getComputedStyle(n).opacity);
+    assert.equal(await opacity(), '1');
+    await p.waitForTimeout(650);
+    assert.equal(await opacity(), '1', 'reduced motion keeps the header tint static');
+    await p.emulateMedia({reducedMotion:'no-preference'});
+  }
+  assert.equal(await progress.evaluate(n=>getComputedStyle(n).position),'absolute');
+  assert.deepEqual(await arena.boundingBox(), baseline, 'refresh does not move the table');
   assert.equal(await p.getByTestId('flush-coin-flight').count(),0);
   assert.equal(await p.getByText('missed poke',{exact:true}).count(),0);
   release();await p.getByTestId('flush-pot').getByText('Pot = 26',{exact:true}).waitFor();
   await p.getByTestId('activity-line').waitFor({state:'hidden'});
   assert.equal(await p.getByTestId('flush-coin-flight').count(),0);
   assert.equal(await p.getByText('missed poke',{exact:true}).count(),0);
+  assert.deepEqual(await arena.boundingBox(), baseline, 'completion does not move the table');
   assert.equal(await p.getByText('saved missed chat',{exact:true}).count(),0,'no historical chat bubble');
   // A genuinely new foreground bet and poke still animate normally.
   f.change(s=>{s.game.revision++;s.flush.public.pot=28;s.flush.bets.push({sequence:4,amount:2,player_id:'2',kind:'BET_PLACED'});});

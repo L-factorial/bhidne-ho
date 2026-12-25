@@ -11,10 +11,9 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8108';
    await page.goto(site);await page.getByRole('button',{name:'Sign in or sign up',exact:true}).click();await page.getByRole('button',{name:'Continue with username or email',exact:true}).click();
    const field=name=>page.getByRole('textbox',{name,exact:true});const password=page.getByLabel('Password',{exact:true});
    await field('Username or email').fill('alice');await page.getByRole('button',{name:'Next field',exact:true}).click();assert.ok(await password.evaluate(node=>node===document.activeElement));
-   await page.getByRole('button',{name:'Sign up',exact:true}).click();await page.getByRole('button',{name:'Sign up with username or email',exact:true}).click();
-   await field('Username').fill('alice');await page.getByRole('button',{name:'Next field',exact:true}).nth(0).click();assert.ok(await field('Email').evaluate(node=>node===document.activeElement));
-   await field('Email').fill('alice@example.test');await field('Email').press('Enter');assert.ok(await password.evaluate(node=>node===document.activeElement));
-   await password.fill('Example-password-123');await page.getByRole('button',{name:'Next field',exact:true}).nth(2).click();const confirm=page.getByLabel('Confirm password',{exact:true});assert.ok(await confirm.evaluate(node=>node===document.activeElement));
+   await page.getByRole('button',{name:'Sign up',exact:true}).click();await page.getByRole('button',{name:'Sign up with username',exact:true}).click();
+   await field('Username').fill('alice');await page.getByRole('button',{name:'Next field',exact:true}).nth(0).click();assert.ok(await password.evaluate(node=>node===document.activeElement));
+   await password.fill('Example-password-123');await page.getByRole('button',{name:'Next field',exact:true}).nth(1).click();const confirm=page.getByLabel('Confirm password',{exact:true});assert.ok(await confirm.evaluate(node=>node===document.activeElement));
    // Simulate a browser keyboard viewport and ensure the focused next field is revealed.
    await page.evaluate(()=>{const viewport=window.visualViewport;Object.defineProperty(viewport,'height',{configurable:true,get:()=>380});viewport.dispatchEvent(new Event('resize'));});
    await page.waitForTimeout(200);const box=await confirm.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=380+1,JSON.stringify(box));

@@ -25,6 +25,7 @@ export type Table = {
   seated_elsewhere?: boolean;
   remaining_ms?: number;
   finished: boolean;
+  ledger_amount?: number;
   card: number | null;
   carry: number;
   hand: number[];

@@ -50,11 +50,11 @@ async function checkAccountHeader(page, nepaliTitle) {
     await page.getByRole('button',{name:'Sign up',exact:true}).click();
     for (const provider of ['Google','Facebook','Apple']) assert.equal(await page.getByRole('button',{name:`Continue with ${provider}`,exact:true}).isDisabled(),true);
     await page.screenshot({path:'/tmp/auth-signup-choices-mobile.png'});
-    await page.getByRole('button',{name:'Sign up with username or email',exact:true}).click();
+    await page.getByRole('button',{name:'Sign up with username',exact:true}).click();
     await checkAccountHeader(page);
     for(const [label,value] of [['Username',username],['Password','Original-pass-123'],['Confirm password','Original-pass-123'],['Email','browser@example.test']]) await page.getByLabel(label,{exact:true}).fill(value);
     await page.getByRole('button',{name:'Back',exact:true}).click();
-    await page.getByRole('button',{name:'Sign up with username or email',exact:true}).click();
+    await page.getByRole('button',{name:'Sign up with username',exact:true}).click();
     for(const [label,value] of [['Username',username],['Password','Original-pass-123'],['Confirm password','Original-pass-123'],['Email','browser@example.test']]) assert.equal(await page.getByLabel(label,{exact:true}).inputValue(),value);
     await page.getByRole('checkbox',{name:'I agree to the community rules',exact:true}).click();
     const signed=page.waitForResponse(r=>r.url().endsWith('/auth/signup')&&r.status()===201);

@@ -280,7 +280,7 @@ export function TableSocialProvider({ handControlsOnly, requestedChatId, childre
         </View>
       </RoomSheet>
       {presentationExpanded && canRead && ((!handControlsOnly && !handCollapsed) || !!error) && <View testID="game-social-controls" onTouchStart={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} style={{position:'absolute',right:14,bottom,zIndex:45,alignItems:'flex-end',maxWidth:240}}>
-        {!!error && !open && isActivityCopy(error) && <ActivityLine />}
+        {!!error && !open && isActivityCopy(error) && <ActivityLine placement="overlay" />}
         {!!error && !open && !isActivityCopy(error) && <Pressable accessibilityRole="button" accessibilityLabel={ui("common.dismiss_social_error")} onPress={() => setError('')}><Text activity style={{color:c.danger,backgroundColor:c.surface,padding:6}}>{uiLabel(error, 'feedback')}</Text></Pressable>}
         {!handControlsOnly && !handCollapsed && <View style={{flexDirection:'row',backgroundColor:c.tableHeader,borderColor:c.tableTrim,borderWidth:1,borderRadius: radii.large}}>
           <Pressable accessibilityRole="button" accessibilityLabel={unread ? ui('common.chat_unread', { count: unread }) : ui('common.table_chat')} onPress={openChat} style={[iconStyle,{flexDirection:'row',paddingHorizontal:8}]}>
@@ -297,7 +297,7 @@ export function TableSocialProvider({ handControlsOnly, requestedChatId, childre
             {!messages.length && <Text style={{color:c.textMuted}}>{ui("social.start_the_table_conversation")}</Text>}
             {messages.map(message => <ChatMessage tableStyle key={message.id} message={message} own={message.sender_id === userId} action={<ReportButton menu session={session} enabled={blocking.reporting} scope={message.ephemeral ? 'player' : 'chat'} messageId={message.ephemeral ? undefined : message.id} player={{user_id: message.sender_id, display_name: message.sender_name}} />} />)}
           </ScrollView>
-          {(sending || historyRetrying || !connected || isActivityCopy(error)) && <ActivityLine />}
+          {(sending || historyRetrying || !connected || isActivityCopy(error)) && <ActivityLine placement="overlay" />}
           {!!error && !isActivityCopy(error) && !(recoveringChat && connectionError) && <Text accessibilityRole="alert" style={{color:c.danger}}>{uiLabel(error, 'feedback')}</Text>}
           {seated ? <View testID="table-chat-composer" style={{flexShrink:0}}>
             <CommunityRulesEntry session={session} />
