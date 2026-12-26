@@ -31,7 +31,15 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
     const clock = page.getByTestId('hatterika-clock');
     await clock.waitFor();
     assert.match(await clock.innerText(), /30:00|29:5[0-9]/);
-    for (let i = 0; i < 4; i++) await click('Add bot');
+    // Seed bots through the API for deterministic multiplayer playback tests.
+    const url = site + '/hatterika/' + room.room_id;
+    let state = await (await page.request.get(url, { headers })).json();
+    for (let i = 0; i < 4; i++) {
+      const response = await page.request.post(url, { headers, data: { kind: 'bot', version: state.version } });
+      assert.ok(response.ok());
+      state = await response.json();
+    }
+    await page.getByTestId('invite-seat-5').waitFor({ state: 'detached' });
     await click('Start game');
     await clock.filter({ hasText: /1:00|0:5[0-9]/ }).waitFor();
     if (process.env.HATTERIKA_TIMEOUT_TEST) {

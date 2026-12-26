@@ -78,7 +78,11 @@ class Table(BaseModel):
             raise ValueError('Only the host can do that.')
         elif action.kind == 'end':
             if not self.deck:
-                raise ValueError('No active game.')
+                if seat.released:
+                    raise ValueError('Table changed. Please try again.')
+                # A new waiting table has no completed scores to keep for a rematch.
+                if not self.games:
+                    self.seats.clear()
             self._reset()
         elif self.deck:
             raise ValueError('Game already started.')

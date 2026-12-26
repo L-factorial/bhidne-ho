@@ -6,6 +6,8 @@ import { playerError } from '../multiplayer/playerError';
 import type { InvitePlayer } from '../multiplayer/inviteSuggestions';
 import type { Player } from '../hatterika/table';
 import { useLiveWinOpacity } from '../multiplayer/useLiveWinOpacity';
+import { FloatingTableAction } from '../components/FloatingTableAction';
+import { WaitingHandArea } from '../components/WaitingHandArea';
 import { useHandDrawer } from '../multiplayer/handDrawer';
 import { sessionTime } from '../multiplayer/tableSession';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -51,10 +53,14 @@ function Game({ room, session, close }: Props & { close: () => void }) {
   const [player,setPlayer] = useState<Player>();
   const [inviting,setInviting] = useState(false);
   const t = game.table;
-  const content = <><HatterikaGame {...game} onPlayer={setPlayer} onInvite={()=>setInviting(true)} mode="room" me={session.user_id} path={room.name} close={close} />
+  const canInvite = t?.seated && !t.released && t.players.length < 5 && (!t.match || t.finished);
+  useEffect(() => {
+    if (!canInvite) setInviting(false);
+  }, [canInvite]);
+  const content = <><HatterikaGame {...game} onPlayer={setPlayer} onInvite={canInvite ? ()=>setInviting(true) : undefined} mode="room" me={session.user_id} path={room.name} close={close} />
     {player && <RoomMemberDetails member={{user_id:player.id,display_name:player.name,avatar_url:player.avatar}}
       session={session} onClose={()=>setPlayer(undefined)}/>}
-    {inviting && t && <InviteSheet room={room} session={session} version={t.version} close={()=>setInviting(false)}/>}
+    {inviting && canInvite && <InviteSheet room={room} session={session} version={t.version} close={()=>setInviting(false)}/>}
   </>;
   if (!t?.match || !t.seated) return <GameModalContent>{content}</GameModalContent>;
   return (
@@ -148,9 +154,25 @@ export function HatterikaGame({
   }, [playing]);
 
   const active = !!t?.match && !t.finished;
+  const canEnd = mode === 'room' && t?.host && !t.released && (active || !playing);
   const scoreOpacity = useLiveWinOpacity(active || playing);
   const key = t?.match + '-' + t?.rounds.length;
   const reveal = t && (playing || t.finished) ? t.rounds[t.rounds.length - 1] : undefined;
+  const waiting = mode === 'room' && t?.seated && !active && !reveal && !playing;
+  const removeBot = t?.host && (mode !== 'practice' || t.players.length > 2) && t.players.some((p) => p.bot);
+  const center = waiting ? (
+    <View style={{ width: '42%', alignItems: 'center', gap: 6 }}>
+      <Text style={{ color: c.text, fontFamily: fonts.medium, textAlign: 'center', fontSize: 13 }}>
+        {ui('hatterika.seats')}
+      </Text>
+      {t.host ? (
+        <FloatingTableAction testID="hatterika-center-start" label={ui('hatterika.start')}
+          disabled={busy || t.players.length < 2} onPress={() => void send('start')} />
+      ) : (
+        <Text style={{ color: c.textMuted, textAlign: 'center' }}>{ui('hatterika.wait')}</Text>
+      )}
+    </View>
+  ) : undefined;
   const winners = t?.players.filter((p) => p.winner).map((p) => name(p, me)) ?? [];
   const dismiss = () => setSheet(undefined);
   const row = {
@@ -191,7 +213,7 @@ export function HatterikaGame({
             </Pressable>
             {mode === 'room' && t?.seated && (
               <View style={{ gap: 8 }}>
-                {t.host && active && (
+                {canEnd && (
                   <Button
                     label={ui('hatterika.end')}
                     onPress={() => {
@@ -279,10 +301,11 @@ export function HatterikaGame({
           <View style={{ flex: 1, minHeight: 0 }}>
             <View style={{ flex: 1, minHeight: 0, marginBottom: active && t.seated && !reveal ? 72 : 0 }}>
               <FittedGameTable testID="hatterika-play-viewport">
-                <Board onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
+                <Board center={center} onInvite={playing ? undefined : onInvite}
+                  busy={busy} onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
               </FittedGameTable>
               {mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
-                end={t.host && active ? () => setSheet('end') : undefined} />
+                end={canEnd ? () => setSheet('end') : undefined} />
                 : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />}
             </View>
             {active && t.seated && !reveal && (
@@ -298,10 +321,8 @@ export function HatterikaGame({
                 ' · ' + ui('hatterika.ledgerChange', { amount: signed(t.ledger_amount) })}
             </Text>
           )}
-          {!playing && (!active || !t.seated) && (
+          {!playing && (!active || !t.seated) && (!waiting || removeBot) && (
             <View style={[row, { padding: 8, backgroundColor: c.surface }]}>
-              {onInvite && t.seated && !t.released && t.players.length < 5 &&
-                <Button disabled={busy} label={ui('rooms.invite_people')} onPress={onInvite}/>}
               {mode === 'public' ? (
                 <Button primary disabled={busy} label={ui('rooms.back_to_public_play')} onPress={close} />
               ) : !t.seated ? (
@@ -317,40 +338,43 @@ export function HatterikaGame({
                 )
               ) : t.host ? (
                 <>
-                  {t.players.length < 5 && (
+                  {mode === 'practice' && t.players.length < 5 && (
                     <Button disabled={busy} label={ui('hatterika.add')} onPress={() => void send('bot')} />
                   )}
-                  {(mode !== 'practice' || t.players.length > 2) && t.players.some((p) => p.bot) && (
+                  {removeBot && (
                     <Button
                       disabled={busy}
                       label={ui('hatterika.remove')}
                       onPress={() => void send('remove_bot')}
                     />
                   )}
-                  <Button
-                    primary
-                    disabled={busy || t.players.length < 2}
-                    label={ui(t.finished ? 'hatterika.again' : 'hatterika.start')}
-                    onPress={() => void send('start')}
-                  />
+                  {!waiting && (
+                    <Button
+                      primary
+                      disabled={busy || t.players.length < 2}
+                      label={ui(t.finished ? 'hatterika.again' : 'hatterika.start')}
+                      onPress={() => void send('start')}
+                    />
+                  )}
                 </>
               ) : (
                 <Text style={{ color: c.text }}>{ui('hatterika.wait')}</Text>
               )}
             </View>
           )}
+          {mode === 'room' && t.seated && !t.released && !active && !playing && <WaitingHandArea />}
           {(sheet === 'game' || sheet === 'table') && (
             <Summary table={t} me={me} totals={sheet === 'table'} close={dismiss} />
           )}
-          {mode === 'room' && t.seated && (sheet === 'leave' || (sheet === 'end' && active && t.host)) && (
+          {mode === 'room' && t.seated && (sheet === 'leave' || (sheet === 'end' && canEnd)) && (
             <ExitDialog busy={busy} onClose={dismiss}
               title={ui(sheet === 'end' ? 'rooms.end_this_game' : 'hatterika.leave')}
-              detail={ui(active ? 'hatterika.abandon' : 'rooms.leave_detail')}
+              detail={ui(active ? 'hatterika.abandon' : sheet === 'end' ? 'hatterika.endWaiting' : 'rooms.leave_detail')}
               confirm={sheet === 'end' ? ui('common.action_everyone', { action: ui('hatterika.end') }) : ui('hatterika.leave')}
               onConfirm={async () => {
                 if (await send(sheet)) {
                   dismiss();
-                  if (sheet === 'leave') close();
+                  if (sheet === 'leave' || !active) close();
                 }
               }}
             />

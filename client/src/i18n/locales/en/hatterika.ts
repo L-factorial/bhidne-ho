@@ -22,6 +22,7 @@ export default {
   again: 'Play again',
   leave: 'Leave table',
   end: 'End game',
+  endWaiting: 'This releases all seats and cancels pending invitations.',
   abandon: 'This ends the unfinished game for everyone. No points will be added.',
   bot: 'Bot {{number}}',
   add: 'Add bot',

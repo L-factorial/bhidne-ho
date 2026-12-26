@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Animated, Pressable, View, ScrollView } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { TableSurface } from '../components/TableSurface';
@@ -303,6 +303,9 @@ function BidHint({ value, onTable = false, compact = false }: { value: number; o
 }
 
 export function Board({
+  center,
+  onInvite,
+  busy,
   onPlayer,
   scoreOpacity,
   table: t,
@@ -310,6 +313,9 @@ export function Board({
   reveal,
   playback,
 }: {
+  center?: ReactNode;
+  onInvite?: () => void;
+  busy?: boolean;
   onPlayer?: (player: Player) => void;
   table: Table;
   me: string;
@@ -367,7 +373,8 @@ export function Board({
       : t.finished
       ? ui('hatterika.discarded')
       : ui('hatterika.all_clash') + ' · ' + note;
-  const [targetX, targetY] = recipient ? positions[players.length][players.indexOf(recipient)] : [50, 50];
+  const layout = positions[onInvite ? 5 : players.length];
+  const [targetX, targetY] = recipient ? layout[players.indexOf(recipient)] : [50, 50];
   const dx = (targetX / 100 - 0.5) * size.width;
   const dy = (targetY / 100 - 0.5) * size.height;
   // The motion is purely presentational. The server alone picks the recipient.
@@ -404,8 +411,26 @@ export function Board({
         }}
       >
         <TableSurface game="hatterika" />
+        {onInvite && layout.slice(players.length).map(([x, y], index) => {
+          const position = players.length + index + 1;
+          return (
+            <Pressable key={position} testID={`invite-seat-${position}`} accessibilityRole="button"
+              accessibilityLabel={ui('rooms.invite_players')} disabled={busy} onPress={onInvite}
+              style={({ pressed }) => ({
+                position: 'absolute', left: `${x - 14}%`, top: `${y}%`, marginTop: -36,
+                width: '28%', height: 72, alignItems: 'center', justifyContent: 'center',
+                gap: 4, opacity: busy || pressed ? 0.6 : 1,
+              })}>
+              <View style={{ width: 40, height: 40, borderRadius: 20, borderWidth: 1,
+                borderStyle: 'dashed', borderColor: c.onTableHeader, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: c.onTableHeader, fontSize: 24 }}>+</Text>
+              </View>
+              <Text style={[text, { color: c.onTableHeader }]}>{ui('rooms.invite')}</Text>
+            </Pressable>
+          );
+        })}
         {players.map((p, i) => {
-          const [x, y] = positions[players.length][i];
+          const [x, y] = layout[i];
           const bid = stage === 'backs' ? undefined : reveal?.bids[p.id];
           const cancelled = bid !== undefined && stage !== 'faces' && duplicates.has(bid);
           const receives = p === recipient && decided;
@@ -563,7 +588,7 @@ export function Board({
               )}
             </View>
           </View>
-        ) : (
+        ) : center ?? (
           <Text style={[text, { maxWidth: '40%' }]}>{ui('hatterika.seats')}</Text>
         )}
       </View>

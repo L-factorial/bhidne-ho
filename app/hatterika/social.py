@@ -119,11 +119,10 @@ class RoomTable(Table):
                     await self._invite(room, user, action.invitees, conn, now)
                 if action.kind == 'invite':
                     return
-                if action.kind == 'start':
-                    self.invites.clear()
                 # End keeps the roster and scores for a possible rematch, but
                 # no longer holds seats. Starting again must reacquire them.
                 if action.kind in ('end', 'start'):
+                    self.invites.clear()
                     for seat in self.seats:
                         seat.released = action.kind == 'end'
                 # A partial bid must never extend the other players' time.

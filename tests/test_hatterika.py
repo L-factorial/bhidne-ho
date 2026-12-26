@@ -264,7 +264,18 @@ async def test_room_invitations_and_return_to_seat(database):
         assert await listing(b) == await listing(a)
         left = await client.post(url, headers=a, json=dict(kind='leave', version=joined.json()['version']))
         assert left.is_success and await listing(a) == [] and await listing(c) == []
-        assert (await client.post(url, headers=a, json=dict(kind='join', version=left.json()['version']))).is_success
+        rejoined = await client.post(url, headers=a, json=dict(kind='join', version=left.json()['version']))
+        assert rejoined.is_success
+        version = rejoined.json()['version']
+        assert (await client.post(url, headers=b, json=dict(invite, version=version))).is_success
+        assert await listing(c)
+        end = dict(kind='end', version=version)
+        assert (await client.post(url, headers=a, json=end)).status_code == 409
+        assert (await client.post(url, headers=b, json=dict(end, version=left.json()['version']))).status_code == 409
+        assert (await client.post(url, headers=b, json=end)).is_success
+        assert await listing(a) == await listing(b) == await listing(c) == []
+        fresh = await client.post(url, headers=a, json=dict(kind='join', version=''))
+        assert fresh.is_success and fresh.json()['host'] and len(fresh.json()['players']) == 1
 
 
 async def test_private_match_social(database):

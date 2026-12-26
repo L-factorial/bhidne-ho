@@ -35,10 +35,10 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8117';
     assert.ok((await theme.innerText()).includes(themeName));
     assert.equal(await sheet.getByTestId('invite-search-anchor').count(), 1);
     await sheet.getByRole('button', { name: 'Create game', exact: true }).click();
-    await page.getByText('Add bot', { exact: true }).last().waitFor();
+    await page.getByTestId('invite-seat-2').waitFor();
     await page.getByRole('button', { name: 'Back to lobby', exact: true }).last().click();
     await page.getByRole('button', { name: /Return to table · Hatterika/ }).click();
-    await page.getByText('Add bot', { exact: true }).last().waitFor();
+    await page.getByTestId('invite-seat-2').waitFor();
 
     for (const game of ['callbreak', 'marriage']) {
       const match_id = (game === 'callbreak' ? 'a' : 'b').repeat(32);
