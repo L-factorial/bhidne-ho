@@ -241,7 +241,7 @@ async def test_room_invitations_and_return_to_seat(database):
         first = await client.post(url, headers=a, json=create)
         assert first.is_success, first.text
         assert 'invites' not in first.json()
-        assert await listing(a) == [dict(room_id='room', name='Room', seated=True)]
+        assert await listing(a) == [dict(room_id='room', name='Room', seated=True, leave_version=first.json()['version'])]
         assert await listing(b) == [dict(room_id='room', name='Room', seated=False)]
         assert await listing(c) == []
         assert (await client.get(url, headers=b)).status_code == 403
@@ -262,7 +262,8 @@ async def test_room_invitations_and_return_to_seat(database):
         joined = await client.post(url, headers=b, json=dict(kind='join', version=version))
         assert joined.is_success
         assert await listing(b) == await listing(a)
-        left = await client.post(url, headers=a, json=dict(kind='leave', version=joined.json()['version']))
+        leave_version = (await listing(a))[0]['leave_version']
+        left = await client.post(url, headers=a, json=dict(kind='leave', version=leave_version))
         assert left.is_success and await listing(a) == [] and await listing(c) == []
         rejoined = await client.post(url, headers=a, json=dict(kind='join', version=left.json()['version']))
         assert rejoined.is_success
@@ -474,12 +475,30 @@ async def test_hatterika_worker_recovers_legacy_seats_and_expires_without_reads(
     assert not await tables.occupied(users[0])
     idle = await tables.access(None, 'room', users[0], None)
     assert 'remaining_ms' not in idle
+    assert not idle['players'] and not idle['seated']
     joined = await act(users[1], 'join', idle['version'])
-    started = await act(users[0], 'start', joined['version'])
+    assert joined['host'] and len(joined['players']) == 1
+    joined = await act(users[0], 'join', joined['version'])
+    started = await act(users[1], 'start', joined['version'])
     assert started['remaining_ms'] == 60000
+    with pytest.raises(ValueError, match='Table changed'):
+        await act(users[0], 'leave', joined['version'])
     await tables.access(None, 'room', users[0], Bid(kind='bid', match=started['match'], round=1, card=7))
     await expire()
     await tables.tick()
     view = await tables.access(None, 'room', users[0], None)
     assert len(view['rounds']) == 1 and view['rounds'][0]['bids'][users[0]] == 7
     assert await tables.occupied(users[0])
+
+
+async def test_expired_unplayed_roster_cannot_keep_previous_host(database):
+    pool, _, _, users = database
+    tables = Tables(pool)
+    first = await tables.access(None, 'room', users[0], Change(kind='join', version=''))
+    await pool.execute("""UPDATE hatterika_tables SET state=jsonb_set(
+        jsonb_set(state,'{seats,0,released}','true'),'{deadline}','null') WHERE room_id='room'""")
+    idle = await tables.access(None, 'room', users[1], None)
+    assert not idle['players'] and idle['version'] == first['version']
+    fresh = await tables.access(None, 'room', users[1], Change(kind='join', version=idle['version']))
+    assert fresh['host'] and len(fresh['players']) == 1
+    assert not await tables.occupied(users[0])

@@ -16,7 +16,7 @@ import type {Invitation} from '../multiplayer/invitations';
 type Player = { user_id: string; display_name: string; username?: string | null };
 type Notification = { id: string; kind: 'friend_request' | 'friend_accepted' | 'friend_rejected' | 'chat' | 'poke' | 'settlement_requested' | 'settlement_accepted'; payload?: {batch_id?:string;transfer_id?:string;table_id?:string;amount?:number;room_id?:string;match_id?:string;scope?:string;source_id?:string;game_id?:string;room_name?:string;table_name?:string}; actor: Player; created_at: number; read: boolean };
 type FriendSnapshot = { incoming: Player[] };
-type TableInvitation = { room_notification?:boolean; id: string; room_id: string; room_name: string; match_id: string; table_name: string; game_type: 'callbreak' | 'marriage' | 'flush'; inviter_id: string; inviter?: Player; created_at: number; seated: number; capacity: number; seat_available: boolean };
+type TableInvitation = { room_notification?:boolean; id: string; room_id: string; room_name: string; match_id: string; table_name: string; game_type: 'callbreak' | 'marriage' | 'flush' | 'hatterika'; inviter_id: string; inviter?: Player; created_at: number; seated: number; capacity: number; seat_available: boolean };
 type RoomInvitation = { id: string; room_id: string; room_name: string; inviter_id: string; inviter?: Player };
 
 const playerName = (player: Player) => player.display_name || player.username || player.user_id;

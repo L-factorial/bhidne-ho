@@ -840,6 +840,33 @@ MIGRATIONS = (
         END;
         $$;
     """),
+    (54, """
+    CREATE OR REPLACE FUNCTION validate_hosted_match_archive()
+    RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM games g JOIN table_recovery_state r ON r.table_id=g.table_id
+            WHERE g.id=NEW.game_id AND g.table_id=NEW.table_id AND g.status='completed'
+                AND ((g.game_type IN ('callbreak','marriage','hatterika') AND r.phase='COMPLETED')
+                    OR (g.game_type='flush' AND r.phase IN ('OPEN','LOCKED')
+                        AND NEW.checkpoint->'data'->'engine'->'state'->>'status'='finished'))
+                AND r.match_id=NEW.match_id AND r.revision=NEW.table_revision
+                AND r.state->>'digest'=NEW.checkpoint->>'digest'
+                AND (NEW.checkpoint->'data'->>'table_id')::uuid=NEW.table_id
+                AND (NEW.checkpoint->'data'->>'match_id')::uuid=NEW.match_id
+                AND (NEW.checkpoint->'data'->'host'->>'durable_game_id')::uuid=NEW.game_id
+                AND (NEW.checkpoint->'data'->>'table_revision')::bigint=NEW.table_revision
+        ) THEN
+            RAISE EXCEPTION 'archive must identify the current completed checkpoint' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+        ALTER TABLE room_tables DROP CONSTRAINT room_tables_game_type_check,
+            ADD CHECK (game_type IN ('callbreak','marriage','flush','hatterika'));
+        ALTER TABLE active_table_players DROP CONSTRAINT active_table_players_game_type_check,
+            ADD CHECK (game_type IN ('callbreak','marriage','flush','hatterika'));
+    """),
 )
 
 

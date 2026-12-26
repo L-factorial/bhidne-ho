@@ -1,3 +1,4 @@
+import { ExitDialog } from './TableExitActions';
 import {useVisibleActivity} from './useVisibleActivity';
 import {Image,Platform} from 'react-native';
 import {cardPreviewImages} from '../cardPreviewImages';
@@ -91,6 +92,23 @@ export function ActiveGames({ active=true, session, busy, enter, openHatterika, 
   const hasTables = total > 0;
   const selectedGame = uiLabel(filters.find(([key]) => key === filter)?.[1] || '', 'rooms');
   useEffect(() => { if (loaded && !hasTables) setFilter('all'); }, [loaded, hasTables]);
+  const [leavingRoom, setLeavingRoom] = useState<RoomListing>();
+  async function leaveHatterika() {
+    if (!leavingRoom?.leave_version || discarding || busy) return;
+    setDiscarding(true);
+    setActionError('');
+    try {
+      await request('/hatterika/' + encodeURIComponent(leavingRoom.room_id), session,
+        {kind:'leave', version:leavingRoom.leave_version});
+      setRoomTables(rows => rows.filter(row => row.room_id !== leavingRoom.room_id));
+    } catch (error) {
+      setActionError(playerError(error));
+    } finally {
+      setLeavingRoom(undefined);
+      setDiscarding(false);
+      setRefresh(value => value + 1);
+    }
+  }
   async function leaveTable(table:ActiveTable){
     if(discarding||busy||!table.current_user?.can_leave_seat)return;
     setDiscarding(true);setActionError('');
@@ -134,7 +152,7 @@ export function ActiveGames({ active=true, session, busy, enter, openHatterika, 
     <View testID="active-game-filters" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="tablist" accessibilityLabel={ui("rooms.filter_active_games")}>
       {filters.map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityLabel={ui("ledger.count_games", { "count": uiLabel(label, "rooms") })} accessibilityState={{ selected: filter === value }} aria-selected={filter === value} onPress={() => setFilter(value)} style={{ ...gameTabFinish(c, filter === value), minHeight: 44, paddingHorizontal: 14, paddingVertical: 8, maxWidth: '100%', borderRadius: radii.large, borderWidth: 1, borderColor: c.tableTrim, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 }}>{uiLabel(label, 'rooms')}</Text>
-        {loaded && <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontSize: 12 }}>{value === 'all' ? total : value==='hatterika'?roomTables.length:tables.filter(table => table.game_type === value).length}</Text>}
+        {loaded && <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontSize: 12 }}>{value === 'all' ? total : tables.filter(table => table.game_type === value).length + (value==='hatterika'?roomTables.length:0)}</Text>}
       </Pressable>)}
     </View></>}
     {!!error && isActivityCopy(error) && <ActivityLine placement="overlay" />}
@@ -155,13 +173,23 @@ export function ActiveGames({ active=true, session, busy, enter, openHatterika, 
       </Pressable>
       </View>
     </View>}
+    {leavingRoom && <ExitDialog title={ui('hatterika.leave')} detail={leavingRoom.name + ' · ' + ui('rooms.leave_detail')}
+      confirm={ui('hatterika.leave')} busy={busy || discarding} onClose={()=>setLeavingRoom(undefined)}
+      onConfirm={()=>void leaveHatterika()} />}
     {visibleRooms.map(table=>{
       const tableName=ui('hatterika.title')+' · '+table.name;
-      return <Pressable key={table.room_id} testID="hatterika-room-card" accessibilityRole="button"
-        disabled={busy||discarding} onPress={()=>openHatterika(table)}
-        style={{minHeight:64,borderRadius:radii.large,padding:16,justifyContent:'center',backgroundColor:c.surface,borderWidth:1,borderColor:c.accent}}>
-        <Text style={{color:c.accent,fontFamily:fonts.medium}}>{ui(table.seated?'rooms.return_to_table_tablename':'common.join_tablename',{tableName})}</Text>
-      </Pressable>;
+      return <View key={table.room_id} style={{gap:6}}>
+        <Pressable testID="hatterika-room-card" accessibilityRole="button"
+          disabled={busy||discarding} onPress={()=>openHatterika(table)}
+          style={{minHeight:64,borderRadius:radii.large,padding:16,justifyContent:'center',backgroundColor:c.surface,borderWidth:1,borderColor:c.accent}}>
+          <Text style={{color:c.accent,fontFamily:fonts.medium}}>{ui(table.seated?'rooms.return_to_table_tablename':'common.join_tablename',{tableName})}</Text>
+        </Pressable>
+        {table.seated && table.leave_version && <Pressable accessibilityRole="button"
+          accessibilityLabel={ui('rooms.leave_table')+' · '+tableName} disabled={busy||discarding}
+          onPress={()=>setLeavingRoom(table)} style={{minHeight:44,alignItems:'center',justifyContent:'center'}}>
+          <Text style={{color:c.danger,fontFamily:fonts.medium}}>{ui('rooms.leave_table')}</Text>
+        </Pressable>}
+      </View>;
     })}
     <CreationCards runtime={runtime} onReleased={()=>setRefresh(value=>value+1)} onReturn={table=>enter(table,'watch')} kind="table" matches={tables.map(table=>table.match_id)}/>
     {visible.map(table => <PlayTableCard key={`${table.room_id}:${table.match_id}`} table={table} busy={busy||discarding} enter={action => enter(table, action)} declineInvitation={()=>void declineInvitation(table)} leave={()=>void leaveTable(table)}/>)}

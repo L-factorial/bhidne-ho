@@ -64,7 +64,11 @@ class Tables:
         updated = table.model_copy(deep=True)
         updated.tick(now)
         await self._record_completion(room, updated, table.games)
-        self.memory[room] = updated
+        if updated.seats:
+            self.memory[room] = updated
+        else:
+            self.memory.pop(room, None)
+            updated.version = ''
         return updated
 
     @asynccontextmanager
@@ -89,7 +93,7 @@ class Tables:
         if not self.pool:
             async with self.lock:
                 now = time()
-                for room, table in self.memory.items():
+                for room, table in list(self.memory.items()):
                     await self._memory_tick(room, table, now)
             return
         # Multiple workers can sweep simultaneously. Commands lock the same
@@ -108,6 +112,9 @@ class Tables:
                 previous_games = table.games
                 table.tick(now)
                 await self._record_completion(room, table, previous_games, conn)
+                if not table.seats:
+                    await conn.execute('DELETE FROM hatterika_tables WHERE room_id=%s', (room,))
+                    continue
                 await conn.execute('UPDATE hatterika_tables SET state=%s WHERE room_id=%s',
                                    (Jsonb(table.model_dump()), room))
 
@@ -211,6 +218,11 @@ class Tables:
                 'WHERE room_id=%s' + (' FOR UPDATE' if action else ''), (room,))).fetchone()
             now = row[1] if row else None
             table = RoomTable.model_validate(row[0]) if row else RoomTable(version='')
+            # Older workers retained even unplayed, fully expired rosters.
+            # Preserve the revision until the next successful join.
+            if (table.seats and not table.games and not table.match and not table.ended_match
+                    and all(p.released for p in table.seats)):
+                table = RoomTable(version=table.version)
             humans = [internal_id(p.user) for p in table.seats if not p.bot]
             hidden = set()
             if humans:
@@ -314,7 +326,10 @@ async def my_tables(request: Request, response: Response, user: UserIdentity = D
         seat = table.seat(viewer)
         seated = bool(member and seat and not seat.released)
         if seated or (viewer in table.invites and len(table.seats) < 5 and not table.deck):
-            result.append(dict(room_id=room, name=name, seated=seated))
+            listing = dict(room_id=room, name=name, seated=seated)
+            if seated and not table.match:
+                listing['leave_version'] = table.version
+            result.append(listing)
     return sorted(result, key=lambda item: not item['seated'])
 
 

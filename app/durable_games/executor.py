@@ -119,7 +119,11 @@ class GameLaneExecutor:
             host = _DetachedHost(self.round_summary_seconds)
             rebuilt = rebuild_hosted_game(host, stored.checkpoint, receipt_snapshot=stored.receipt_snapshot)
             game = host.game = rebuilt.game
-            target = game.flush_target or game.marriage_target or CallBreakCommandTarget(host, game)
+            if game.game_type == 'hatterika':
+                from app.hatterika.hosted import BidTarget
+                target = BidTarget(game)
+            else:
+                target = game.flush_target or game.marriage_target or CallBreakCommandTarget(host, game)
             try:
                 target.authorize(actor)
                 if actor not in game.table.seats(game):

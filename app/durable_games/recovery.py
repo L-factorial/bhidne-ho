@@ -120,7 +120,9 @@ def rebuild_hosted_game(host, checkpoint: dict, *, receipt_snapshot: dict) -> Re
                           game_type=data.game_type, commands=session, table=restore_table_state(decoded), **values)
         state = decoded.engine_state
         if state is not None:
-            if data.game_type == 'callbreak':
+            if data.game_type == 'hatterika':
+                game.hatterika = state
+            elif data.game_type == 'callbreak':
                 game.state = state
             elif data.game_type == 'marriage':
                 adapter = MarriageAdapter(MarriageGameEngine.from_state(state), match_id=data.match_id,

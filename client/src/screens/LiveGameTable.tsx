@@ -57,7 +57,8 @@ export type RoomSnapshot = {
   table?: import('../components/TableControls').TableView;
   marriage_scoring?: import('../multiplayer/marriage').MarriageScoringRules;
   marriage_scoring_presets?: Record<string, import('../multiplayer/marriage').MarriageScoringRules>;
-  game_type?: 'callbreak' | 'marriage' | 'flush';
+  game_type?: 'callbreak' | 'marriage' | 'flush' | 'hatterika';
+  hatterika?: import('../hatterika/table').Table;
   flush_settings?: import('../multiplayer/flush').FlushSettings;
   flush?: import('../multiplayer/flush').FlushView;
   marriage?: import('../multiplayer/marriage').MarriageView;

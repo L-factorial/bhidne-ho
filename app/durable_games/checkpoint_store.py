@@ -180,7 +180,10 @@ class PostgresCheckpointStore:
             if receipt.outcome.status == 'accepted':
                 scoped = (data.game_type == 'marriage' and receipt.request.command == 'DECLARE_TUNNELAS'
                           and receipt.request.payload.get('declaration_phase_id') is not None)
-                if scoped:
+                if data.game_type == 'hatterika' and receipt.request.command == 'BID':
+                    from app.hatterika.hosted import valid_bid
+                    valid = valid_bid(decode_checkpoint(previous.checkpoint).engine_state, receipt.actor_id, receipt.request)
+                elif scoped:
                     from app.adapters.marriage.concurrency import declaration_scope_matches
                     prior_state = decode_checkpoint(previous.checkpoint).engine_state
                     actor = receipt.actor_id

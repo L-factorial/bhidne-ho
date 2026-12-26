@@ -25,6 +25,8 @@ class GameTablePolicy:
 
     @classmethod
     def for_game(cls, kind, capacity):
+        if kind == 'hatterika':
+            return cls(2, capacity, requires_explicit_lock=True, supports_abandonment=True)
         if kind == 'callbreak':
             return cls(capacity, capacity, capacity, requires_replacement=True, supports_abandonment=True)
         return cls(2, capacity, requires_explicit_lock=True)
@@ -163,7 +165,7 @@ class TableState:
                 'can_start': host and valid and not rules_pending and not pending and not self.releases and
                     (self.phase in ('OPEN', 'LOCKED') if policy.requires_explicit_lock else open_),
                 'can_leave_seat': seated and self.phase in ('OPEN', 'COMPLETED', 'ENDED'),
-                'can_abandon_match': seated and self.phase == 'STARTED' and policy.supports_abandonment and not bool(game.session),
+                'can_abandon_match': seated and self.phase == 'STARTED' and policy.supports_abandonment and (game.game_type == 'hatterika' or not game.session),
                 'can_pause_match': seated and self.phase == 'STARTED' and game.game_type == 'callbreak' and bool(game.session),
                 'is_in_active_match': seated and self.phase == 'STARTED',
                 'can_next_match': host and self.phase == 'COMPLETED' and

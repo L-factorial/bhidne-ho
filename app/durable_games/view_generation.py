@@ -111,6 +111,11 @@ class ViewGenerationWorker:
                 WHERE room_id=%s AND user_id=ANY(%s::uuid[])
                 AND NOT EXISTS(SELECT 1 FROM deleted_rooms WHERE id=%s)''',
                 (data['room_id'], [user_uuid(a) for a in actors], data['room_id']))).fetchall() if actors else []
+            # Closure clears live seats while engine views retain historical
+            # player IDs. Delivery would discard a seat-bound final delta.
+            if data['phase'] == 'ENDED':
+                return [(user, dict(type='VIEW_RESET', table_id=str(claim.table_id),
+                                    revision=claim.revision)) for (user,) in members]
             users = set(claim.before['data']['host']['users']) | set(data['host']['users'])
             users.update(claim.before['data']['host'].get('flush_seats', {}))
             users.update(data['host'].get('flush_seats', {}))

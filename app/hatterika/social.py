@@ -38,6 +38,7 @@ class RoomTable(Table):
     invites: dict[str, Invitation] = Field(default_factory=dict)
     events: list[dict] = Field(default_factory=list)
 
+    ended_match: bool = False
     deadline: float | None = None
     ledger_amounts: dict[str, int] | None = None
 
@@ -64,7 +65,9 @@ class RoomTable(Table):
             self.version = uuid4().hex
         else:
             self.invites.clear()
-            # Same as End: keep completed totals for a possible rematch.
+            # Only completed games have scores worth keeping for a rematch.
+            if not self.games:
+                self.seats.clear()
             self._reset()
             for seat in self.seats:
                 seat.released = True
@@ -72,6 +75,7 @@ class RoomTable(Table):
 
     def _reset(self):
         super()._reset()
+        self.ended_match = False
         self.ledger_amounts = None
         self.events.clear()
         self.deadline = None
@@ -122,6 +126,7 @@ class RoomTable(Table):
                 # End keeps the roster and scores for a possible rematch, but
                 # no longer holds seats. Starting again must reacquire them.
                 if action.kind in ('end', 'start'):
+                    self.ended_match = action.kind == 'end'
                     self.invites.clear()
                     for seat in self.seats:
                         seat.released = action.kind == 'end'

@@ -39,7 +39,7 @@ export type RoomTable = Table & { social?: RoomEvent[]; social_tag?: string };
 export type Change = 'start' | 'join' | 'leave' | 'bot' | 'remove_bot' | 'end';
 export const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 
-export type RoomListing = { room_id: string; name: string; seated: boolean };
+export type RoomListing = { room_id: string; name: string; seated: boolean; leave_version?: string };
 
 export function useReservedTable(session: Session, enabled: boolean) {
   const [seat, setSeat] = useState<RoomListing>();

@@ -26,7 +26,25 @@ const button = (page, name) => page.getByRole('button', { name, exact: true }).l
     await page.getByLabel('Find player to invite').last().fill(session.user_id);
     await page.getByTestId('invite-player-suggestions').last().getByRole('button').first().click();
   }
+  async function switchGames(page) {
+    await lobby(page);
+    await button(page, 'Create game table').click();
+    const sheet = page.getByTestId('create-game-table');
+    await sheet.getByRole('tab', { name: 'Hatterika!' }).click();
+    await button(sheet, 'Create game').click();
+    await page.getByTestId('hatterika-board').waitFor();
+    await lobby(page);
+    await page.getByRole('button', { name: /^Leave Table · Hatterika/ }).click();
+    await button(page, 'Leave table').click();
+    await page.getByTestId('hatterika-room-card').waitFor({ state: 'detached' });
+    await button(page, 'Create game table').click();
+    await sheet.getByRole('tab', { name: 'Call Break' }).click();
+    await button(sheet, 'Create game').click();
+    await page.getByTestId('waiting-hand-area').waitFor();
+    assert.equal(await page.getByTestId('hatterika-board').count(), 0);
+  }
   try {
+    await switchGames((await guest('Ekraj')).page);
     const { page, session } = await guest('Maya');
     const friend = await guest('Ravi');
     const third = await guest('Sara');
@@ -66,9 +84,15 @@ const button = (page, name) => page.getByRole('button', { name, exact: true }).l
     await lobby(friend.page);
     await friend.page.getByTestId('hatterika-room-card').click();
     await button(friend.page, 'Join table').click();
+    // The reservation can arrive before the room directory on a cold launch.
+    await page.route('**/rooms', route => route.fulfill({ json: [] }));
+    await page.route('**/rooms/*/enter', route => route.abort());
     await lobby(page);
+    await page.getByRole('tab', { name: /Hatterika/ }).click();
     await page.getByTestId('hatterika-room-card').filter({ hasText: 'Return to table' }).click();
     await seats.nth(2).waitFor();
+    await page.unroute('**/rooms');
+    await page.unroute('**/rooms/*/enter');
     assert.equal(await seats.count(), 3);
     assert.ok(await start.isEnabled());
     await friend.page.getByTestId('hatterika-board').getByText('Waiting for the host').waitFor();

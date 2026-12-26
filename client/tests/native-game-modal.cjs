@@ -16,15 +16,15 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const native = { Platform: { OS: 'ios' }, Modal: 'NativeModal', View: 'View',
   Keyboard: { dismiss() {} }, StyleSheet: { absoluteFill: { position: 'absolute', inset: 0 } } };
 const modules = new Map();
-function load(file) {
+function load(file, mocks = {}) {
   file = path.resolve(__dirname, '../src/components', file);
   if (modules.has(file)) return modules.get(file).exports;
   const module = { exports: {} }; modules.set(file, module);
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
-  const imported = name => name === 'react-native' ? native : name.startsWith('react') ? testRequire(name)
-    : name === './GameModalLayers' ? load('GameModalLayers.ts') : require(name);
+  const imported = name => mocks[name] ?? (name === 'react-native' ? native : name.startsWith('react') ? testRequire(name)
+    : name === './GameModalLayers' ? load('GameModalLayers.ts') : require(name));
   vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(imported, module, module.exports);
   return module.exports;
 }
@@ -191,4 +191,53 @@ for(const operation of ['leave','end','remote-end'])test(`iOS actual ${operation
   assert.equal(renderer.root.findByType('RoomLedger').props.tableId,'table');
   await act(async()=>dismiss());assert.equal(events.length,1);
  }finally{await act(async()=>renderer.unmount());}
+});
+
+test('lobby Hatterika creation waits for the iOS sheet to dismiss before opening the game', async () => {
+  const events = [];
+  const room = {room_id:'family', name:'Hamro family', members:['host']};
+  const {CreateTableSheet} = load('CreateTableSheet.tsx', {
+    'react-native': {...native, Pressable:'Pressable', ScrollView:'ScrollView'},
+    './useDismissalAction': {useDismissalAction},
+    './RoomSheet': {RoomSheet: props => h('Sheet', props, props.children, props.footer)},
+    './CreateTableForm': {CreateTableForm:'Form'},
+    './CreationCards': {useCreationProgress:()=>({cards:[]})},
+    './FormInput': {}, './AppText': {AppText:'Text'}, '@expo/vector-icons': {Ionicons:'Icon'},
+    '../CardThemeProvider': {useCardTheme:()=>({id:'default'})},
+    '../theme': {useTheme:()=>({colors:{}}), fonts:{}, radii:{}, visualStates:{}},
+    '../i18n/copy': {ui:key=>key}, '../multiplayer/api': {}, '../multiplayer/playerError': {},
+    '../multiplayer/session': {isCurrentSession:()=>true}, '../multiplayer/PendingGameAction': {},
+    '../hatterika/table': {useReservedTable:()=>undefined, createRoomTable:async id=>events.push('create '+id)},
+  });
+  let runtime;
+  function Lobby() {
+    const [visible, setVisible] = React.useState(true);
+    return h(CreateTableSheet, {visible, runtime, playerName:'Host', onCreated:(room,game,match)=>events.push([room.room_id,game,match]), rooms:[room], session:{user_id:'host',token:'test'},
+      onClose:()=>setVisible(false), onHatterika:target=>events.push('open '+target.room_id)});
+  }
+  let tree;
+  await act(async()=>{tree=create(h(Lobby));});
+  await act(async()=>tree.root.findByType('Form').props.setGame('hatterika'));
+  await act(async()=>tree.root.findByProps({accessibilityLabel:'rooms.create_table'}).props.onPress());
+  const sheet=tree.root.findByType('Sheet');
+  assert.equal(sheet.props.visible,false);
+  assert.deepEqual(events,['create family']);
+  await act(async()=>{sheet.props.onDismiss();sheet.props.onDismiss();});
+  assert.deepEqual(events,['create family','open family']);
+  await act(async()=>tree.unmount());
+  events.length=0;
+  runtime={createGame:async (target, _name, payload)=>{
+    events.push(payload);
+    return {room:target,matchId:'shared-match'};
+  }};
+  await act(async()=>{tree=create(h(Lobby));});
+  await act(async()=>tree.root.findByType('Form').props.setGame('hatterika'));
+  await act(async()=>tree.root.findByProps({accessibilityLabel:'rooms.create_table'}).props.onPress());
+  assert.equal(tree.root.findByType('Sheet').props.visible,false);
+  assert.equal(events.length,1);
+  assert.equal(events[0].game_type,'hatterika');
+  assert.equal(events[0].notify_room,true);
+  await act(async()=>tree.root.findByType('Sheet').props.onDismiss());
+  assert.deepEqual(events[1],['family','hatterika','shared-match']);
+  await act(async()=>tree.unmount());
 });

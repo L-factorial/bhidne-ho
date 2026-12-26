@@ -67,7 +67,7 @@ export function RoomExitIcons({ snapshot, busy, act }: {
   const pause = command === 'pause-seat';
   const table = snapshot.game_type === 'flush' || snapshot.status === 'finished';
   const detail = ui(pause ? 'rooms.step_away_detail' : command === 'abandon'
-    ? 'rooms.abandon_help' : folds ? 'rooms.fold_leave_detail' : 'rooms.leave_detail');
+    ? (snapshot.game_type === 'hatterika' ? 'hatterika.abandon' : 'rooms.abandon_help') : folds ? 'rooms.fold_leave_detail' : 'rooms.leave_detail');
   if (snapshot.status === 'ended' || snapshot.status === 'empty') return null;
   return <ConfirmedExitIcons key={snapshot.match_id + '-' + command + '-' + table} busy={busy} table={table}
     leave={command ? () => act(command) : undefined} end={snapshot.is_creator ? () => act('end') : undefined}

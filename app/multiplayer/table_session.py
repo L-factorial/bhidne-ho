@@ -35,6 +35,9 @@ def between_games(game):
 def required(game):
     if game.ended or between_games(game):
         return {}
+    if game.game_type == 'hatterika':
+        return {str(i): f'bid:{len(game.hatterika.reveals)}' for i, user in enumerate(game.users, 1)
+                if user not in game.hatterika.bids}
     if game.game_type == 'callbreak':
         query = GameQuery(game.state)
         view = query.get_state()
@@ -115,6 +118,8 @@ def sync(game, now, *, actor=None, activity=False):
             turns[seat] = old
         else:
             timeout = AUTO_SECONDS if control and control['mode'] == 'auto' else CALLBREAK_SECONDS if game.game_type == 'callbreak' else ACTION_SECONDS
+            if game.game_type == 'hatterika':
+                timeout = 60
             turns[seat] = dict(token=token, user_id=user, deadline=now + timeout)
     session['turns'] = turns
 
@@ -318,6 +323,11 @@ def tick(host, game, now, *, connections=None, candidates=()):
         if now < turn['deadline']:
             continue
         actor = turn['user_id']
+        if game.game_type == 'hatterika':
+            game.hatterika.timeout()
+            game.table.sync(game)
+            sync(game, now)
+            return events, True
         if game.game_type == 'callbreak':
             c = s['controls'][seat]
             if c['mode'] != 'auto':

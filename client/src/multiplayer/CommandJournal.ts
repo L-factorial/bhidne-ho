@@ -35,7 +35,7 @@ export class CommandJournal {
     this.document = value;
   }
   private validateCreationFlow(value:GameCreationFlow) {
-    if(!validName(value.id)||!validName(value.defaultName)||!value.payload||typeof value.payload!=='object'||Array.isArray(value.payload)||!['flush','marriage','callbreak'].includes(String(value.payload.game_type))
+    if(!validName(value.id)||!validName(value.defaultName)||!value.payload||typeof value.payload!=='object'||Array.isArray(value.payload)||!['flush','marriage','callbreak','hatterika'].includes(String(value.payload.game_type))
       ||value.room&&(!validName(value.room.room_id)||!validName(value.room.name)||!Array.isArray(value.room.members)))throw Error('Invalid creation flow.');
   }
   get creationFlow(){this.check();return clone(this.document.creationFlow??null);}

@@ -9,7 +9,9 @@ import { useLiveWinOpacity } from '../multiplayer/useLiveWinOpacity';
 import { FloatingTableAction } from '../components/FloatingTableAction';
 import { WaitingHandArea } from '../components/WaitingHandArea';
 import { useHandDrawer } from '../multiplayer/handDrawer';
-import { sessionTime } from '../multiplayer/tableSession';
+import { TableInviteSheet } from '../components/TableInviteSheet';
+import type { RoomSnapshot } from './LiveGameTable';
+import { sessionNow, sessionTime } from '../multiplayer/tableSession';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, View } from 'react-native';
@@ -19,7 +21,7 @@ import { GameModalRoot, GameModalContent } from '../components/GameModal';
 import { AppText as Text } from '../components/AppText';
 import { GameTableHeader } from '../components/GameTableHeader';
 import { RulesSheet } from '../components/GameRules';
-import { ExitDialog, TableExitIcons } from '../components/TableExitActions';
+import { ExitDialog, TableExitContext, TableExitIcons } from '../components/TableExitActions';
 import { fonts, ThemeContext, useTheme } from '../theme';
 import { useTableTheme } from '../TableThemeProvider';
 import { ui } from '../i18n/copy';
@@ -31,17 +33,19 @@ import { signed, useGame, useReservedTable } from '../hatterika/table';
 import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
 
 type Props = { room: Room; session: Session };
-export function HatterikaRoom({ room, session, open, resume, close }: Props & { open: boolean; resume: () => void; close: () => void }) {
+export function HatterikaResume({ room, session, resume }: Props & { resume: () => void }) {
+  const reserved = useReservedTable(session, true);
+  if (reserved?.room_id !== room.room_id) return null;
+  return <Button label={ui('rooms.return_to_table_tablename',{tableName:ui('hatterika.title')})} onPress={resume}/>;
+}
+
+export function HatterikaRoom({ room, session, close }: { room?: Room; session: Session; close: () => void }) {
   const { theme } = useTableTheme();
-  const reserved = useReservedTable(session, !open);
-  if (!open && reserved?.room_id === room.room_id) {
-    return <Button label={ui('rooms.return_to_table_tablename',{tableName:ui('hatterika.title')})} onPress={resume}/>;
-  }
   return (
-    <GameModalRoot visible={open} onRequestClose={close}>
-      {open && (
+    <GameModalRoot visible={!!room} onRequestClose={close}>
+      {room && (
         <ThemeContext.Provider value={theme}>
-          <Game session={session} room={room} close={close} />
+          <Game key={room.room_id} session={session} room={room} close={close} />
         </ThemeContext.Provider>
       )}
     </GameModalRoot>
@@ -116,7 +120,43 @@ function RoomClock({ remaining, idle }: { remaining: number; idle: boolean }) {
   );
 }
 
+export function HostedHatterika({snapshot, session, roomId, busy, error, close, action, control}: {
+  snapshot: RoomSnapshot; session: Session; roomId: string; busy: boolean; error: string; close: () => void;
+  action: (command:string, payload:object) => Promise<void>;
+  control: (suffix:string, payload?:object) => Promise<boolean | undefined>;
+}) {
+  const [player, setPlayer] = useState<Player>();
+  const [inviting, setInviting] = useState(false);
+  const t = snapshot.hatterika;
+  const me = snapshot.table?.current_user;
+  const clock = snapshot.session;
+  const deadline = clock?.idle_deadline ?? clock?.required_actions[0]?.deadline;
+  if (!t || !snapshot.match_id || !me) return null;
+  const canInvite = me.is_seated && snapshot.status === 'waiting' && t.players.length < 5;
+  return <>
+    <HatterikaGame hosted={{roomId,matchId:snapshot.match_id}} mode="room" me={session.user_id} path={snapshot.table_name || roomId}
+      table={{...t, seated:me.is_seated, host:!!snapshot.is_creator,
+        remaining_ms:deadline == null ? undefined : Math.max(0, (deadline-sessionNow())*1000)}}
+      busy={busy} error={error} close={close} onPlayer={setPlayer}
+      onInvite={canInvite ? ()=>setInviting(true) : undefined}
+      send={async (kind, card) => {
+        if (kind === 'bid') {
+          await action('BID', {card, round:t.rounds.length+1});
+          return true;
+        }
+        if (kind === 'start') return control(t.finished ? '/table/next-match' : '/start');
+        if (kind === 'join' || kind === 'end' || kind === 'leave') return control('/'+kind);
+        return false;
+      }} />
+    {player && <RoomMemberDetails member={{user_id:player.id,display_name:player.name,avatar_url:player.avatar}}
+      session={session} onClose={()=>setPlayer(undefined)} />}
+    {inviting && canInvite && <TableInviteSheet visible session={session} roomId={roomId}
+      matchId={snapshot.match_id} onClose={()=>setInviting(false)} />}
+  </>;
+}
+
 export function HatterikaGame({
+  hosted,
   onPlayer, onInvite,
   table: t,
   send,
@@ -129,6 +169,7 @@ export function HatterikaGame({
   status,
   children,
 }: {
+  hosted?: {roomId:string;matchId:string};
   onPlayer?: (player:Player)=>void;
   onInvite?: ()=>void;
   children?: import('react').ReactNode;
@@ -184,7 +225,7 @@ export function HatterikaGame({
   };
   return (
     <View
-      style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: c.background }}
+      style={{ flex: 1, paddingTop: hosted ? 0 : insets.top, paddingBottom: hosted ? 0 : insets.bottom, backgroundColor: c.background }}
     >
       {active && !playing && children}
       <GameTableHeader
@@ -195,6 +236,8 @@ export function HatterikaGame({
         publicPlay={mode === 'public'}
         finished={t?.finished}
         game="hatterika"
+        roomId={hosted?.roomId} matchId={hosted?.matchId} tableName={hosted ? path : undefined}
+        showShare={!!hosted}
         onBack={close}
         drawerMetadata={<Text style={{ color: c.textMuted, padding: 8 }}>{path}</Text>}
       >
@@ -250,7 +293,7 @@ export function HatterikaGame({
       )}
       {error && !t?.seated_elsewhere && (
         <Text accessibilityRole="alert" style={{ color: c.danger, textAlign: 'center' }}>
-          {mode === 'public' ? error : ui(error === 'occupied' ? 'feedback.leave_first'
+          {mode === 'public' || hosted ? error : ui(error === 'occupied' ? 'feedback.leave_first'
             : error === 'other_seated' ? 'feedback.player_seated'
             : error === 'refresh' ? 'hatterika.refresh' : 'hatterika.changed')}
         </Text>
@@ -304,7 +347,8 @@ export function HatterikaGame({
                 <Board center={center} onInvite={playing ? undefined : onInvite}
                   busy={busy} onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
               </FittedGameTable>
-              {mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
+              {hosted ? <TableExitContext.Consumer>{icons => icons}</TableExitContext.Consumer>
+                : mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
                 end={canEnd ? () => setSheet('end') : undefined} />
                 : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />}
             </View>
@@ -374,7 +418,7 @@ export function HatterikaGame({
               onConfirm={async () => {
                 if (await send(sheet)) {
                   dismiss();
-                  if (sheet === 'leave' || !active) close();
+                  if (!hosted && (sheet === 'leave' || !active)) close();
                 }
               }}
             />

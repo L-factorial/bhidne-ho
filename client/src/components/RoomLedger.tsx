@@ -168,7 +168,7 @@ export function RoomLedger({ roomId, session, embedded = false, transport, targe
   </>;
   const date = (value?: string) => value && Number.isFinite(Date.parse(value))
     ? new Date(value).toLocaleString(uiLanguage === 'ne' ? 'ne-NP' : 'en-US', {month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}) : '—';
-  const tableLabel = (table: Table) => table.game_type === 'hatterika' ? gameLabel(table.game_type) : `${gameLabel(table.game_type || table.games[0]?.game_type || '')} · ${table.table_name || t('ledger.tableName')}`;
+  const tableLabel = (table: Table) => table.game_type === 'hatterika' && table.table_name === 'Hatterika!' ? gameLabel(table.game_type) : `${gameLabel(table.game_type || table.games[0]?.game_type || '')} · ${table.table_name || t('ledger.tableName')}`;
   const tableHeader = (table: Table, onPress: () => void, isExpanded?: boolean) => <Pressable accessibilityRole="button"
     accessibilityState={isExpanded === undefined ? undefined : {expanded:isExpanded}} onPress={onPress} style={styles.tableHeader}>
     <View style={{flex:1,minWidth:0,gap:6}}><Text style={styles.name}>{tableLabel(table)}</Text>

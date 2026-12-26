@@ -12,6 +12,11 @@ export function gameAttention(snapshot:RoomSnapshot|null, local?:{marriage:boole
   const cue=(kind:string,title:UiKey,detail:UiKey,required=false):GameAttention=>({
     key:JSON.stringify([s.match_id,kind]),title,detail,required,opportunities});
   if(s.game?.finished || s.status==='finished')return cue('finished','common.attention_result','common.attention_view_result');
+  if(s.game_type==='hatterika' && s.status==='playing'){
+    const table=s.hatterika;
+    return table?.seated && table.bid===null
+      ? cue('bid:'+table.rounds.length,'common.attention_turn','common.attention_bid',true) : null;
+  }
   if(s.game_type==='marriage' && mine && s.status==='playing'){
     const own=s.marriage!.public.players.find(p=>p.player_id===mine.player_id);
     if(own?.folded)return null;

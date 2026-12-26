@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator, field_validator
 
+from app.hatterika.hosted import HostedBids
 from callbreak import MatchState
 from callbreak.audit import audit_match
 from flush.models import FlushGameState
@@ -36,9 +37,9 @@ class CheckpointError(ValueError):
 Nonnegative = Annotated[int, Field(ge=0)]
 Positive = Annotated[int, Field(gt=0)]
 Identity = Annotated[str, Field(min_length=1)]
-GameType = Literal['callbreak', 'marriage', 'flush']
+GameType = Literal['callbreak', 'marriage', 'flush', 'hatterika']
 _JSON = TypeAdapter(Any)
-_STATES = {'callbreak': TypeAdapter(MatchState), 'marriage': TypeAdapter(MarriageGameState),
+_STATES = {'hatterika': TypeAdapter(HostedBids), 'callbreak': TypeAdapter(MatchState), 'marriage': TypeAdapter(MarriageGameState),
            'flush': TypeAdapter(FlushGameState)}
 _MARRIAGE_EVENTS = {kind.__name__: TypeAdapter(kind) for kind in get_args(MarriageEvent)}
 
@@ -125,6 +126,7 @@ class SessionDetails(Record):
 
 class HostDetails(Record):
     session: dict[str, JsonValue] = Field(default_factory=dict)
+    hatterika_scores: dict[Identity, tuple[int, int]] = Field(default_factory=dict)
     callbreak_previous_scores: dict[Identity, int] = Field(default_factory=dict)
     card_theme: CardThemeId = "kathmandu"
     users: tuple[Identity, ...]
@@ -353,11 +355,15 @@ def _decode_engine(data):
         state = adapter.validate_json(canonical_json(raw), strict=True)
         if data.game_type == 'flush':
             validate_flush(state)
+        elif data.game_type == 'hatterika':
+            state.validate_roster(data.host.users, data.match_id)
         else:
             audit_match(state)
     if (_normalize_engine_sets(data.game_type, adapter.dump_python(state, mode='json')) !=
             _normalize_engine_sets(data.game_type, checkpoint.state) or state.revision != checkpoint.revision):
         raise CheckpointError('Engine state did not decode losslessly at its recorded revision.')
+    if data.game_type == 'hatterika':
+        return state
     if data.game_type == 'callbreak':
         if len(data.host.users) != state.config.player_count or checkpoint.owner_player_id is not None:
             raise CheckpointError('Call Break host roster mismatch.')
@@ -415,7 +421,7 @@ def decode_checkpoint(value: dict) -> DecodedCheckpoint:
             raise CheckpointError('Unsupported checkpoint schema version.')
         record = Checkpoint.model_validate_json(canonical_json(value))
         digest_data = record.data.model_dump(mode='json')
-        missing_defaults = [key for key in ('card_theme', 'callbreak_previous_scores', 'session') if key not in value['data']['host']]
+        missing_defaults = [key for key in ('card_theme', 'callbreak_previous_scores', 'session', 'hatterika_scores') if key not in value['data']['host']]
         for key in missing_defaults:
             del digest_data['host'][key]
         missing_table_defaults = [key for key in ('seat_positions',) if key not in value['data']['table']]
@@ -451,7 +457,7 @@ def capture_checkpoint(game, *, table_revision: int, invitations=()) -> dict:
     positions.sort(key=lambda p: (p['seat'] is None, p['seat'] or p['queue_position']))
     engine = None
     target = game.flush_target if game.game_type == 'flush' else game.marriage_target
-    state = game.state if game.game_type == 'callbreak' else target.adapter.checkpoint().get_state() if target else None
+    state = game.hatterika if game.game_type == 'hatterika' else game.state if game.game_type == 'callbreak' else target.adapter.checkpoint().get_state() if target else None
     if state is not None:
         engine = {'engine_version': 1, 'state_schema_version': 1, 'revision': state.revision,
                   'state': _normalize_engine_sets(game.game_type, _STATES[game.game_type].dump_python(state, mode='json')),

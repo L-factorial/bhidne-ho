@@ -18,10 +18,10 @@ async def closure_rejection(connection, game, actor, command):
             if other and not completed_room_owner:
                 return 'Only the game creator or the sole person in the room can end the game.'
     else:
-        if game.game_type != 'callbreak' or actor not in game.users:
+        if game.game_type not in ('callbreak', 'hatterika') or actor not in game.users:
             return 'You are not playing a match that supports abandonment.'
         if not game.ended and (not game.started or game.finished or game.table.phase != 'STARTED'):
-            return 'Only an active Call Break match can be abandoned.'
+            return 'Only an active match can be abandoned.'
     if not game.ended and game.started and game.flush_open:
         # Ending a completed round must not erase an outstanding settlement.
         intent = await (await connection.execute('''SELECT 1 FROM game_finalization_jobs

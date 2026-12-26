@@ -30,6 +30,10 @@ def action(view):
     mine = view['your_player_id']; kind = None; evidence = None
     if view.get('status')=='waiting':
         if view.get('ready'):kind,evidence='ready',True
+    elif view.get('game_type')=='hatterika':
+        table = view.get('hatterika') or {}
+        if table.get('seated') and table.get('bid') is None and table.get('card') is not None:
+            kind, evidence = 'bid', len(table['rounds'])
     elif view.get('game_type')=='marriage':
         state=view.get('marriage') or {}; private=state.get('private') or {}; public=state.get('public') or {}
         own=next((p for p in public.get('players',[]) if p['player_id']==str(mine)),{})

@@ -358,7 +358,7 @@ class TableLaneExecutor:
         round_command = between_rounds and command in (cls.roster_commands | {'lock', 'start'})
         active_queue = (data['engine'] is not None and data['phase'] == 'STARTED'
                         and command in ('join-queue', 'leave-queue'))
-        completed_roster = (data['game_type'] in ('callbreak', 'marriage')
+        completed_roster = (data['game_type'] in ('callbreak', 'marriage', 'hatterika')
             and data['engine'] is not None and data['phase'] == 'COMPLETED'
             and command in ({'join-seat', 'leave-seat', 'join-queue', 'leave-queue'} | OFFER_COMMANDS))
         # Never consume a supported future command against a partially ported

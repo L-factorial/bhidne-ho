@@ -50,7 +50,10 @@ def build_initial_engine(host, game, command_id):
     from .seating import clockwise_roster
     game.users[:] = clockwise_roster(game, game.users)
     events = []
-    if game.game_type == 'callbreak':
+    if game.game_type == 'hatterika':
+        from app.hatterika.hosted import start
+        start(game)
+    elif game.game_type == 'callbreak':
         game.state = create_callbreak_match(game, host._random)
         events = host._apply_controllers(game)
     else:

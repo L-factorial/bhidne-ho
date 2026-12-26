@@ -81,7 +81,7 @@ class RoomRecoveryInventory:
 
 
 class PostgresRoomRecoveryStore:
-    def __init__(self, pool, *, game_types=('callbreak', 'marriage', 'flush'),
+    def __init__(self, pool, *, game_types=('callbreak', 'marriage', 'flush', 'hatterika'),
                  timer_validators=None, finalization_validators=None, max_items=4096,
                  offer_expiry=False, callbreak_review=False, match_settlement=False,
                  flush_settlement=False, table_sessions=False):
@@ -254,7 +254,7 @@ class PostgresRoomRecoveryStore:
         for job in jobs:
             if game_tables[job.game_id] not in table_ids:
                 raise CheckpointError('Pending finalization belongs to an unrecoverable legacy game.')
-            if self.match_settlement and game_kinds[job.game_id] in ('callbreak', 'marriage'):
+            if self.match_settlement and game_kinds[job.game_id] in ('callbreak', 'marriage', 'hatterika'):
                 from .finalization import resolve_match, project_match
                 project_match(await resolve_match(connection, self.checkpoints, job))
             elif self.flush_settlement and game_kinds[job.game_id] == 'flush':

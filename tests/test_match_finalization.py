@@ -1,6 +1,7 @@
 """Match settlement is derived from validated historical engines and committed once."""
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 from psycopg import OperationalError
@@ -41,7 +42,12 @@ async def test_settlement_matches_legacy_before_or_after_rematch(database, kind,
         assert await worker.pending(fence) == (identity,)
         status = await worker.execute(identity, fence)
         assert status == ('projected' if expected else 'no_payment')
-        assert await worker.ledger.room_games('room') == expected
+        actual = await worker.ledger.room_games('room')
+        # Independent writes have distinct creation times. Compare the settlement
+        # itself and verify that each store supplies a timezone-aware timestamp.
+        for row in [*actual, *expected]:
+            assert datetime.fromisoformat(row.pop('created_at')).utcoffset() is not None
+        assert actual == expected
         assert await worker.execute(identity, fence) == 'already_completed'
         assert await worker.pending(fence) == ()
         assert await store.load(game.table.table_id) == before

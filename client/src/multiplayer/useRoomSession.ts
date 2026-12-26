@@ -19,7 +19,7 @@ import { readSession, saveSession, signOutSession, isCurrentSession, type Room, 
 import { RoomConnection, type ConnectionStatus } from './RoomConnection';
 import { appendPoke, readPoke, type RoomPoke } from './pokes';
 
-type Membership = { room_id: string; tables: { status: string }[]; active_game: { game_id: string; game_type: 'callbreak' | 'marriage' | 'flush'; status: string; player_is_participant: boolean } | null };
+type Membership = { room_id: string; tables: { status: string }[]; active_game: { game_id: string; game_type: 'callbreak' | 'marriage' | 'flush' | 'hatterika'; status: string; player_is_participant: boolean } | null };
 
 export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActions) {
   const distributed = process.env.EXPO_PUBLIC_RUNTIME_MODE === 'distributed-original';

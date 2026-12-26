@@ -406,7 +406,7 @@ export class OriginalUiApi {
       const user=view.table.current_user;
       if(['OPEN','COMPLETED','ENDED'].includes(view.table.phase)&&user.can_leave_seat)command='leave-seat';
       else if(view.table.phase==='STARTED'&&view.game_type==='callbreak'&&user.can_pause_match)command='pause-seat';
-      else if(view.table.phase==='STARTED'&&view.game_type==='callbreak'&&user.can_abandon_match)command='abandon';
+      else if(view.table.phase==='STARTED'&&['callbreak','hatterika'].includes(view.game_type)&&user.can_abandon_match)command='abandon';
       else if(view.table.phase==='STARTED'&&['marriage','flush'].includes(view.game_type)&&user.is_in_active_match){command='FOLD_AND_LEAVE';game=true;}
       else throw new GameRequestError(409,'Leaving is unavailable in the current table state.');
     }

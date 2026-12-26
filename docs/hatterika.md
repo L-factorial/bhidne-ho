@@ -2,11 +2,13 @@
 
 Hatterika! is the same game known in English as **What the Heck!** Open **Basic Game Rules** in the table menu during room play, bot practice or public play.
 
-In Friends & Family, choose **Create game table**, select **Hatterika!** and choose a room. From inside a room, use **Create game** and select **Hatterika!**. Select players in the optional invitation field, then choose **Create game** to take a seat or return to that room’s single Hatterika table. Before play starts, seated players can use **Invite people** while seats are available. Invitations appear in **Friends & Family → Play**. Open the invitation and choose **Join table**. Tap another human player’s avatar to send or accept a friend request. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat. Choose **Return to table** in the room or under **Friends & Family → Play** to resume. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. Each round has one 60-second bid clock. At zero the server picks a random unused card for each player who has not bid. Locked bids stay unchanged. The next clock starts when the server resolves the round, including the time spent showing the previous result.
+## Friends & Family
 
-Before the game starts and between games, 30 minutes of inactivity releases all seat reservations. The roster and completed scores remain available for a rematch. Accepted table changes restart the idle clock. Reading the table, chat and pokes do not extend either clock. The countdown turns red in the last 30 seconds.
+Choose **Create game table → Hatterika!**, choose a room and optionally invite players. You can also create a game from inside a room. Each table has its own name, invitations and seats. A room can host multiple Hatterika tables. Join from **Play** or from the room. The host starts with two to five human players. Bot opponents are available in practice.
 
-The server checks deadlines even when everyone has closed the app. The database stores deadlines in the room snapshot. Tables saved before timers were introduced get a full first interval when the server discovers them.
+Back keeps your seat. **Return to table** reopens the selected table. **Leave table** releases your seat. Leaving during play cancels the unfinished match for everyone. Waiting and completed tables expire after 30 minutes of inactivity.
+
+Each round has a 60-second bid clock. At timeout the server picks a random unused card for each missing bid. Locked bids stay unchanged. The next clock starts when the server resolves the round, including time spent showing the previous result.
 
 The server shuffles +1 through +10 and −1 through −5. Each player gets bids 1 through 15. Once a bid is locked it cannot change. After everyone locks, all bids appear together and duplicate values are crossed out. Every bid is spent. Locking a bid preserves the tray position. The 5.2-second reveal temporarily replaces the tray, which returns in the same position for the next round. If any bids clash, a single two-second “Hatterika!” callout extends the reveal to 7.2 seconds before the result. The deciding bid and player light up in green for gains or red for penalties. The scoring card moves to that seat and the displayed total updates on arrival. With reduced motion enabled, the same stages use static highlights. The next round or final standings appear automatically.
 
@@ -14,28 +16,31 @@ The sign of the combined value determines which unique bid receives it. Positive
 
 ## Scores and storage
 
-Game summary shows completed rounds and current scores. Table summary shows each seated player's cumulative score before the latest completed game, points from that game, and the new total. Scores follow the seat through rematches. Leaving releases that seat's scores. The last human leaving clears the table. Room games have no configuration, ledger, settlement, or rating changes.
+Game summary shows completed rounds and current scores. Table summary shows each seated player's cumulative score before the latest completed game, points from that game, and the new total. Returning players carry their totals into the next match. Each completed match settles independently in the room ledger. Each winner receives one point per losing player and each loser gives one point per winner. An all-player tie or an abandoned match creates no transfer. Room results do not affect public ratings.
 
-Authenticated `GET /hatterika` lists only the caller’s reserved seats and available invitations. Invitations are stored with the room table and expire on start, idle timeout or the inviter’s departure. They do not reserve seats or grant private room membership.
+## Shared runtime and rollout
 
-One table per room uses authenticated GET and POST requests at `/hatterika/{room_id}`. The open client polls every 1.2 seconds. Table changes require the observed version. Bids use the match ID and round number so simultaneous players can submit without a version conflict. Only the requesting player's hand and current bid are returned. Bots choose randomly from their own remaining cards before human submissions.
+Apply migration 54 and upgrade all distributed server workers before releasing the new client. Older workers cannot decode Hatterika checkpoints. New distributed Friends & Family tables use the shared table and game command lanes, recovery, invitations, private views, notifications and settlement jobs. A bid identifies the match and round. Other players' bids in that same round do not invalidate it. Each player sees only their own hand and locked bid until reveal.
 
-PostgreSQL migration 51 stores current state and removes departed members. Writes serialize per room across workers. The single-process memory runtime stores state until restart. This separate room entry does not participate in the shared table list, invitations or public matchmaking.
+Existing per-room tables and invitations remain accessible through `/hatterika` until released or expired. Their scores stay with those tables. The single-process development client still uses this legacy route. Migration 53's seat checks cover both paths. Public play and offline practice keep their existing game flows.
 
 ## One seat per player
 
 Migration 53 checks all public matches in play, regular social table reservations
 and room Hatterika seats before admitting a player. Public matchmaking checks
 again when creating a match. Back keeps the seat. Leave releases the player's
-seat, and the host's End action releases the room Hatterika reservations while
-retaining the roster and scores for a rematch. Restarting checks everyone again.
+seat. On a legacy table a seated player can also leave from the lobby while waiting using
+the listed revision. If the game starts first, the stale leave is rejected.
+Legacy waiting tables expire after 30 minutes of inactivity. Unplayed tables clear
+their roster on expiry or End. Completed scores and the roster of a match
+ended during play remain available for a rematch. Restarting checks everyone again.
 Offline practice is independent of these account reservations.
 
 ## Friends & Family chat and pokes
 
 During bidding, use the chat bubble on the left of the hand bar for table chat and the hand on the right to poke another seated human. The same controls work with the bid drawer open or closed. Reactions and punchlines are visible at the table. They are not private messages. Public matches and offline practice have no table social controls.
 
-The authenticated POST endpoint at `/hatterika/{room_id}/social` checks membership, the current match and seat ownership. It shares the table write lock without changing game revisions or bids. The distributed server enforces account posting rules and filters blocked contacts. Current participants receive events in the existing game poll, with a viewer-specific cache tag to skip unchanged history. Up to 50 recent events are kept in the room table state. Chat is shown for up to an hour and reactions for five seconds. Resetting the match clears the history.
+Shared tables use the common table social controls and delivery streams. For legacy tables, the authenticated POST endpoint at `/hatterika/{room_id}/social` checks membership, the current match and seat ownership. It shares the table write lock without changing game revisions or bids. The distributed server enforces account posting rules and filters blocked contacts. Current participants receive events in the existing game poll, with a viewer-specific cache tag to skip unchanged history. Up to 50 recent events are kept in the room table state. Chat is shown for up to an hour and reactions for five seconds. Resetting the match clears the history.
 
 ## Bot practice
 

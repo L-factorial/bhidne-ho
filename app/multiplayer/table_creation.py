@@ -17,7 +17,9 @@ def available_table_name(names, maximum=DEFAULT_MAX_OPEN_TABLES):
 
 
 def table_capacity(kind, requested=None):
-    if kind == 'marriage':
+    if kind == 'hatterika':
+        minimum = maximum = 5
+    elif kind == 'marriage':
         minimum, maximum = MarriageRules.min_players, MarriageRules.max_players
     elif kind == 'flush':
         rules = FlushRulesConfig(boot_amount=1)

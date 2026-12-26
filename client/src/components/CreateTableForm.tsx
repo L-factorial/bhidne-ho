@@ -13,12 +13,12 @@ import {useInviteSuggestions} from '../multiplayer/useInviteSuggestions';
 import type {InvitePlayer} from '../multiplayer/inviteSuggestions';
 const choices = ['flush','marriage','callbreak','hatterika'] as const;
 export type CreateGame = typeof choices[number];
-export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbreakPlayers,invitees,setInvitees,busy,roomSelector,onUnselectedInviteQueryChange,onCardThemeExpandedChange,onInviteSuggestionsExpandedChange}:{session:Session;game:CreateGame;setGame:(game:CreateGame)=>void;callbreakPlayers:4|5;setCallbreakPlayers:(count:4|5)=>void;invitees:InvitePlayer[];setInvitees:React.Dispatch<React.SetStateAction<InvitePlayer[]>>;busy:boolean;roomSelector?:ReactNode;onUnselectedInviteQueryChange?:(pending:boolean)=>void;onCardThemeExpandedChange?:(expanded:boolean)=>void;onInviteSuggestionsExpandedChange?:(expanded:boolean)=>void}){
+export function CreateTableForm({session,shared=false,game,setGame,callbreakPlayers,setCallbreakPlayers,invitees,setInvitees,busy,roomSelector,onUnselectedInviteQueryChange,onCardThemeExpandedChange,onInviteSuggestionsExpandedChange}:{session:Session;shared?:boolean;game:CreateGame;setGame:(game:CreateGame)=>void;callbreakPlayers:4|5;setCallbreakPlayers:(count:4|5)=>void;invitees:InvitePlayer[];setInvitees:React.Dispatch<React.SetStateAction<InvitePlayer[]>>;busy:boolean;roomSelector?:ReactNode;onUnselectedInviteQueryChange?:(pending:boolean)=>void;onCardThemeExpandedChange?:(expanded:boolean)=>void;onInviteSuggestionsExpandedChange?:(expanded:boolean)=>void}){
  const {colors:c}=useTheme();
  const {fontScale}=useWindowDimensions();
  const [choicesWidth,setChoicesWidth]=useState(0);
  const stacked=choicesWidth < 480 * fontScale;
- const hatterika=game==='hatterika';
+ const hatterika=!shared && game==='hatterika';
  const text={color:c.text,fontFamily:fonts.body},input={color:c.text,borderWidth:1,borderColor:c.border,borderRadius: radii.medium,padding:12,minHeight:48};
  return <View style={{gap:14}}>
       <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.choose_game_type')}</Text>
@@ -32,7 +32,7 @@ export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbr
       <CreateCardThemeSelector key={hatterika ? 'room' : 'match'} disabled={busy} overlay={!hatterika}
         onExpandedChange={hatterika ? undefined : onCardThemeExpandedChange}/>
       {roomSelector}
-      {hatterika && <Text style={{...text,color:c.textMuted}}>{ui('hatterika.seats')}</Text>}
+      {game==='hatterika' && <Text style={{...text,color:c.textMuted}}>{ui('hatterika.seats')}</Text>}
       <InvitePicker {...{session,invitees,setInvitees,busy,hatterika,onUnselectedInviteQueryChange,onInviteSuggestionsExpandedChange}}/>
       {!hatterika && <Text style={{...text,color:c.textMuted}}>{ui('rooms.notify_room_help')}</Text>}
 </View>;

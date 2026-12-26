@@ -29,7 +29,7 @@ from .table_closure import close_table, cancel_pending_actions
 
 
 class CreateTablePayload(Record):
-    game_type: Literal['callbreak', 'marriage', 'flush']
+    game_type: Literal['callbreak', 'marriage', 'flush', 'hatterika']
     capacity: Annotated[int, Field(ge=2, le=10)]
     name: Annotated[str, Field(min_length=1, max_length=60)] = 'Table'
     invitees: list[Identity] = Field(default_factory=list, max_length=20)

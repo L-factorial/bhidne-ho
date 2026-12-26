@@ -1,3 +1,4 @@
+import { HostedHatterika } from '../screens/HatterikaRoom';
 import {createRoomTable} from '../hatterika/table';
 import { RoomExitIcons, TableExitContext } from './TableExitActions';
 import {LivePresentationContext,useLivePresentation} from '../multiplayer/LivePresentationContext';
@@ -67,8 +68,8 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   socialChannel?: TableSocialChannel; chat?: ReactNode; onOpenChange?: (open: boolean) => void; onViewChange?: (match:string|null)=>void;
   onLoadingChange?: (loading: boolean) => void;
   requestedMatchId?: string; requestedEntry?: TableEntry; onEntryError?:()=>void;
-  gameType?: 'callbreak' | 'marriage' | 'flush';
-  onGameTypeChange?: (game:'callbreak'|'marriage'|'flush')=>void; creationEnabled?: boolean;
+  gameType?: 'callbreak' | 'marriage' | 'flush' | 'hatterika';
+  onGameTypeChange?: (game:'callbreak'|'marriage'|'flush'|'hatterika')=>void; creationEnabled?: boolean;
   userId: string; pokes: RoomPoke[]; personal: ReturnType<typeof usePlayerPhrases>;
   roomId: string; apiUrl: string; token: string; connected: boolean; sessionActive?: boolean; members: string[]; roomMembers?: string[]; connectionMessage?: string;
 }) {
@@ -85,7 +86,7 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const snapshotRef=useRef(snapshot);snapshotRef.current=snapshot;
   const rescheduleRefresh=useRef<()=>void>(()=>{});
-  const [hatterika, setHatterika] = useState(false);
+  const [legacyHatterika, setLegacyHatterika] = useState(false);
   const [open, setOpen] = useState(false);
   const [scopedChat,setScopedChat]=useState<string>();
   useEffect(()=>{if(requestedChat&&requestedChat.matchId===snapshot?.match_id&&runtime&&(!runtime.root.ephemeralEnabled||requestedChat.scope==='game'))setScopedChat(requestedChat.eventId);},[requestedChat?.eventId,snapshot?.match_id,runtime]);
@@ -417,7 +418,7 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   const mobileGame = mobile;
   const canCreate = snapshot?.status === 'empty' || (snapshot?.status === 'finished' && !snapshot.table?.requires_replacement) || snapshot?.status === 'ended';
   const canEnd = snapshot?.is_creator && snapshot.status !== 'empty' && snapshot.status !== 'ended';
-  const gameName = ({ marriage: 'Marriage', callbreak: 'Call Break', flush: 'Flush' })[(canCreate ? gameType : snapshot?.game_type) || 'callbreak'];
+  const gameName = ({ marriage: 'Marriage', callbreak: 'Call Break', flush: 'Flush', hatterika: ui('hatterika.title') })[(canCreate ? gameType : snapshot?.game_type) || 'callbreak'];
   const noun = (canCreate ? gameType : snapshot?.game_type) === 'flush' ? 'table' : 'game';
   const autoPlay = snapshot?.game_type === 'callbreak' && snapshot.session?.controls.some(c => c.user_id === userId && c.mode === 'auto');
   async function gameAction(command: string, payload: object = {}) {
@@ -550,7 +551,11 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
       }]}><View accessibilityViewIsModal testID="live-game-overlay" style={[styles.liveOverlay, (mobileGame || snapshot.game_type === 'flush') && !chat && { paddingBottom: 0 }]}>
         <TableExitContext.Provider value={<RoomExitIcons snapshot={snapshot} busy={busy}
           act={command => void lobbyAction(command === 'leave' || command === 'end' ? '/' + command : '/table/' + command)} />}>
-        {snapshot.game_type === 'flush' ? <FlushTable connectionReady={connected && synced} onLock={() => void lobbyAction('/table/lock')} tableControl={<>{lifecycleControl}{snapshot.rule_proposal?.status !== 'PENDING' && ruleReview}</>} onFormationBlocked={setFormationBlocked} key={snapshot.match_id} snapshot={{ ...(visibleSnapshot || snapshot), starting: startingGame }} busy={busy} error={uiLabel(error, 'feedback')}
+        {snapshot.game_type === 'hatterika' ? <HostedHatterika key={snapshot.match_id}
+          snapshot={snapshot} session={{user_id:userId,token}} roomId={roomId}
+          busy={busy || !synced || !connected} error={error} close={collapseGame}
+          action={gameAction} control={performLobbyAction} />
+        : snapshot.game_type === 'flush' ? <FlushTable connectionReady={connected && synced} onLock={() => void lobbyAction('/table/lock')} tableControl={<>{lifecycleControl}{snapshot.rule_proposal?.status !== 'PENDING' && ruleReview}</>} onFormationBlocked={setFormationBlocked} key={snapshot.match_id} snapshot={{ ...(visibleSnapshot || snapshot), starting: startingGame }} busy={busy} error={uiLabel(error, 'feedback')}
           social={{ connected, phrases: personal.phrases, save: personal.save, send: text => social.send(snapshot.match_id!, null, text) }}
           onSave={payload => lobbyAction('/flush-settings', payload)} onStart={rules_revision => lobbyAction('/start', { rules_revision })}
           onAction={gameAction} onBack={collapseGame} onNewGame={() => { setLive(false); setOpen(true); }} lobbyControl={<>{menuLeaveControl}{leaveControl}</>}
@@ -578,17 +583,17 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
       <GameModalContent><KeyboardFrame style={[styles.overlay, { paddingVertical: 16 }]}><View accessibilityViewIsModal style={styles.modal}>
         <FormScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={styles.title}>{ui("rooms.create_table")}</Text>
-          <CreateTableForm onUnselectedInviteQueryChange={setUnselectedInviteQuery} session={{user_id:userId,token}} game={hatterika ? 'hatterika' : gameType}
+          <CreateTableForm shared={!!runtime} onUnselectedInviteQueryChange={setUnselectedInviteQuery} session={{user_id:userId,token}} game={legacyHatterika ? 'hatterika' : gameType}
             setGame={value=>{
-              setHatterika(value === 'hatterika');
-              if(value !== 'hatterika') onGameTypeChange?.(value);
+              setLegacyHatterika(!runtime && value === 'hatterika');
+              if(runtime || value !== 'hatterika') onGameTypeChange?.(value);
             }} callbreakPlayers={capacity} setCallbreakPlayers={setCapacity} invitees={selectedInvitees} setInvitees={setSelectedInvitees} busy={busy || !creationEnabled}/>
         </FormScrollView>
         <FormFooter>
           {!!error && <Text activity accessibilityRole="alert" style={styles.modalError}>{uiLabel(error, 'feedback')}</Text>}
           {!synced && <Text activity accessibilityLiveRegion="polite" style={styles.note}>{sessionActive ? ui("common.waiting_for_the_table_service_your_form_will_stay_open_while_it_retries") : ui("feedback.sign_in_again_before_creating_a_table")}</Text>}
           {refreshError && sessionActive && <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.retry_table_service")} onPress={() => setActionTick(value => value + 1)} style={styles.choice}><Text style={styles.text}>{ui("rooms.retry_table_service")}</Text></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.create_this_table')} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => hatterika ? void createHatterika() : void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui('rooms.create_table')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.create_this_table')} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => legacyHatterika && !runtime ? void createHatterika() : void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui('rooms.create_table')}</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.choice}><Text style={styles.text}>{ui("common.back_to_room")}</Text></Pressable>
         </FormFooter>
       </View></KeyboardFrame></GameModalContent>}

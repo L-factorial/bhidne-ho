@@ -23,6 +23,8 @@ class CreateGame(BaseModel):
     game_type: Literal["callbreak", "marriage", "flush"] = "callbreak"
     name: Annotated[str, Field(min_length=1, max_length=60)] = "Table"
     card_theme: CardThemeId = "kathmandu"
+    # Shared creation form. Only the distributed runtime sends room-wide invitations.
+    notify_room: bool = False
     invitees: list[str] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")

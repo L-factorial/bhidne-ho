@@ -1,7 +1,7 @@
 import { ui, uiLabel } from '../i18n/copy.ts';
 import type { TableView } from '../components/TableControls';
 export type TableSummary = {
-  match_id: string; name: string; game_type: 'callbreak' | 'marriage' | 'flush';
+  match_id: string; name: string; game_type: 'callbreak' | 'marriage' | 'flush' | 'hatterika';
   status: string; players: number; capacity: number;
   phase?: TableView['phase']; queue_size?: number;
   can_end_table?: boolean;

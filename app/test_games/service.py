@@ -81,6 +81,8 @@ class HostedGame:
     durable_ownership: object | None = None
     durable_game_id: object | None = None
     durable_table_reserved: bool = False
+    hatterika: object | None = None
+    hatterika_scores: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.settings is None:
@@ -91,7 +93,7 @@ class HostedGame:
 
     @property
     def started(self):
-        return self.state is not None or self.marriage_target is not None or self.flush_target is not None
+        return self.hatterika is not None or self.state is not None or self.marriage_target is not None or self.flush_target is not None
 
     @property
     def flush_open(self):
@@ -103,6 +105,8 @@ class HostedGame:
 
     @property
     def finished(self):
+        if self.hatterika:
+            return self.hatterika.status == 'finished'
         if self.flush_target:
             return False  # Flush continues between rounds until the table is explicitly ended.
         if self.marriage_target:
@@ -314,6 +318,9 @@ class TestGameService(GameTableLifecycle, RuleProposals):
         return result
 
     def _game_snapshot(self, game, user_id):
+        if game.game_type == 'hatterika':
+            from app.hatterika.hosted import snapshot
+            return snapshot(self, game, user_id)
         if game.game_type == "flush":
             return self._flush_snapshot(game, user_id)
         if game.game_type == "marriage":

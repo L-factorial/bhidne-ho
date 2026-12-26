@@ -31,7 +31,7 @@ def validate_match_job(job):
 
 
 async def resolve_match(connection, checkpoints, job):
-    return await _resolve(connection, checkpoints, job, validate_match_job, ('callbreak', 'marriage'))
+    return await _resolve(connection, checkpoints, job, validate_match_job, ('callbreak', 'marriage', 'hatterika'))
 
 
 async def _resolve(connection, checkpoints, job, validator, kinds):
@@ -75,6 +75,12 @@ def project_match(decoded):
     users = data.host.users
     for user in users:
         user_uuid(user)
+    if data.game_type == 'hatterika':
+        from app.hatterika.ledger import room_result
+        if state.status != 'finished':
+            raise CheckpointError('Hatterika settlement requires a completed match.')
+        result = room_result(data.room_id, state)
+        return result.model_copy(update={'table_id': data.table_id, 'table_name': data.name}) if result else None
     if data.game_type == 'marriage':
         if state.status.value != 'finished':
             raise CheckpointError('Marriage settlement requires a finished engine.')
@@ -99,7 +105,7 @@ def project_match(decoded):
 
 
 class MatchFinalizationWorker:
-    game_types = ('callbreak', 'marriage')
+    game_types = ('callbreak', 'marriage', 'hatterika')
     round_settlement = False
     resolve = staticmethod(resolve_match)
     project = staticmethod(project_match)
