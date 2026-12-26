@@ -76,9 +76,9 @@ const button = (page, name) => page.getByRole('button', { name, exact: true }).l
     await end.click();
     await button(page, 'Cancel').click();
     await seats.first().click();
-    await select(page, third.session);
-    await button(page, 'Send invitations').click();
-    await page.getByText('Invitations sent.', { exact: true }).waitFor();
+    await page.getByTestId('seat-invite-input').fill(third.session.user_id);
+    await page.getByTestId('seat-invite-player-' + third.session.user_id).click();
+    await page.getByTestId('seat-invite-popover').waitFor({state:'hidden'});
     await lobby(third.page);
     await third.page.getByTestId('hatterika-room-card').waitFor();
     await lobby(friend.page);
@@ -127,6 +127,8 @@ const button = (page, name) => page.getByRole('button', { name, exact: true }).l
     await waitingTray.waitFor({ state: 'detached' });
     await page.getByTestId('hatterika-hand-dock').getByTestId('hand-attention-collapsed').click();
     await page.getByTestId('hatterika-tray').waitFor();
+    await end.waitFor({ state: 'hidden' });
+    await page.getByTestId('hand-attention-expanded').click();
     await end.waitFor();
   } catch (error) {
     for (const page of pages) console.error((await page.locator('body').innerText()).slice(-450));

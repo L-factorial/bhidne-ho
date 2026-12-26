@@ -84,7 +84,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         const callout = cancelled.length === bids.length || (round.value !== 0 && cancelled.includes(leading));
         if (callout) {
           await page.getByTestId('hatterika-round-callout').waitFor();
-          assert.equal(await page.getByTestId('hatterika-round-callout').innerText(), 'Hatterika!');
+          await page.getByTestId('hatterika-round-callout').getByText('Hatterika!', { exact: true }).waitFor();
           assert.equal(await page.getByTestId('hatterika-cancelled').count(), cancelled.length);
         }
         await page.getByTestId('hatterika-round-decision').waitFor();

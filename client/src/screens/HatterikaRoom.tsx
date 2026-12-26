@@ -1,21 +1,16 @@
-import { InvitePicker } from '../components/CreateTableForm';
 import { RoomMemberDetails } from '../components/RoomMemberDetails';
-import { RoomSheet } from '../components/RoomSheet';
 import { request } from '../multiplayer/api';
-import { playerError } from '../multiplayer/playerError';
-import type { InvitePlayer } from '../multiplayer/inviteSuggestions';
 import type { Player } from '../hatterika/table';
 import { useLiveWinOpacity } from '../multiplayer/useLiveWinOpacity';
 import { FloatingTableAction } from '../components/FloatingTableAction';
+import { TablePickerShortcuts } from '../components/TablePickerShortcuts';
 import { WaitingHandArea } from '../components/WaitingHandArea';
 import { useHandDrawer } from '../multiplayer/handDrawer';
-import { TableInviteSheet } from '../components/TableInviteSheet';
 import type { RoomSnapshot } from './LiveGameTable';
 import { sessionNow, sessionTime } from '../multiplayer/tableSession';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, View } from 'react-native';
-import { FittedGameTable } from '../components/FittedGameTable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GameModalRoot, GameModalContent } from '../components/GameModal';
 import { AppText as Text } from '../components/AppText';
@@ -30,7 +25,7 @@ import type { Session, Room } from '../multiplayer/session';
 import { useRoundPlayback } from '../hatterika/roundPlayback';
 import { RoomSocial } from '../hatterika/RoomSocial';
 import { signed, useGame, useReservedTable } from '../hatterika/table';
-import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
+import { Button, Board, Hand, Summary, name, type SeatInvitation } from '../hatterika/Board';
 
 type Props = { room: Room; session: Session };
 export function HatterikaResume({ room, session, resume }: Props & { resume: () => void }) {
@@ -55,16 +50,13 @@ export function HatterikaRoom({ room, session, close }: { room?: Room; session: 
 function Game({ room, session, close }: Props & { close: () => void }) {
   const game = useGame(room.room_id, session);
   const [player,setPlayer] = useState<Player>();
-  const [inviting,setInviting] = useState(false);
   const t = game.table;
   const canInvite = t?.seated && !t.released && t.players.length < 5 && (!t.match || t.finished);
-  useEffect(() => {
-    if (!canInvite) setInviting(false);
-  }, [canInvite]);
-  const content = <><HatterikaGame {...game} onPlayer={setPlayer} onInvite={canInvite ? ()=>setInviting(true) : undefined} mode="room" me={session.user_id} path={room.name} close={close} />
+  const content = <><HatterikaGame {...game} onPlayer={setPlayer} mode="room" me={session.user_id} path={room.name} close={close}
+    invite={canInvite ? { session, send: recipient => request('/hatterika/' + encodeURIComponent(room.room_id), session,
+      { kind: 'invite', version: t.version, invitees: [recipient] }) } : undefined} />
     {player && <RoomMemberDetails member={{user_id:player.id,display_name:player.name,avatar_url:player.avatar}}
       session={session} onClose={()=>setPlayer(undefined)}/>}
-    {inviting && canInvite && <InviteSheet room={room} session={session} version={t.version} close={()=>setInviting(false)}/>}
   </>;
   if (!t?.match || !t.seated) return <GameModalContent>{content}</GameModalContent>;
   return (
@@ -72,31 +64,6 @@ function Game({ room, session, close }: Props & { close: () => void }) {
       {content}
     </RoomSocial>
   );
-}
-
-function InviteSheet({room,session,version,close}: Props & {version:string;close:()=>void}) {
-  const {colors:c}=useTheme();
-  const [invitees,setInvitees]=useState<InvitePlayer[]>([]);
-  const [pending,setPending]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  const [sent,setSent]=useState(false);
-  async function invite(){
-    setBusy(true);setError('');
-    try {
-      await request('/hatterika/'+encodeURIComponent(room.room_id),session,
-        {kind:'invite',version,invitees:invitees.map(p=>p.user_id)});
-      setSent(true);
-    } catch(reason){setError(playerError(reason));}
-    finally{setBusy(false);}
-  }
-  return <RoomSheet visible title={ui('rooms.invite_people')} onClose={close}>
-    {sent ? <Text accessibilityLiveRegion="polite" style={{color:c.text}}>{ui('rooms.invitations_sent')}</Text> : <>
-      <InvitePicker hatterika {...{session,invitees,setInvitees,busy}} onUnselectedInviteQueryChange={setPending}/>
-      {!!error && <Text accessibilityRole="alert" style={{color:c.danger}}>{error}</Text>}
-      <Button primary disabled={busy||pending||!invitees.length} label={ui('rooms.send_invitations')} onPress={()=>void invite()}/>
-    </>}
-  </RoomSheet>;
 }
 
 function RoomClock({ remaining, idle }: { remaining: number; idle: boolean }) {
@@ -126,7 +93,6 @@ export function HostedHatterika({snapshot, session, roomId, busy, error, close, 
   control: (suffix:string, payload?:object) => Promise<boolean | undefined>;
 }) {
   const [player, setPlayer] = useState<Player>();
-  const [inviting, setInviting] = useState(false);
   const t = snapshot.hatterika;
   const me = snapshot.table?.current_user;
   const clock = snapshot.session;
@@ -138,7 +104,11 @@ export function HostedHatterika({snapshot, session, roomId, busy, error, close, 
       table={{...t, seated:me.is_seated, host:!!snapshot.is_creator,
         remaining_ms:deadline == null ? undefined : Math.max(0, (deadline-sessionNow())*1000)}}
       busy={busy} error={error} close={close} onPlayer={setPlayer}
-      onInvite={canInvite ? ()=>setInviting(true) : undefined}
+      invite={canInvite ? { session, send: async recipient => {
+        if (!await control('/table/invite-table', { recipients: [recipient] })) {
+          throw new Error(ui('feedback.could_not_update_game'));
+        }
+      } } : undefined}
       send={async (kind, card) => {
         if (kind === 'bid') {
           await action('BID', {card, round:t.rounds.length+1});
@@ -150,14 +120,12 @@ export function HostedHatterika({snapshot, session, roomId, busy, error, close, 
       }} />
     {player && <RoomMemberDetails member={{user_id:player.id,display_name:player.name,avatar_url:player.avatar}}
       session={session} onClose={()=>setPlayer(undefined)} />}
-    {inviting && canInvite && <TableInviteSheet visible session={session} roomId={roomId}
-      matchId={snapshot.match_id} onClose={()=>setInviting(false)} />}
   </>;
 }
 
 export function HatterikaGame({
   hosted,
-  onPlayer, onInvite,
+  onPlayer, invite,
   table: t,
   send,
   busy,
@@ -171,7 +139,7 @@ export function HatterikaGame({
 }: {
   hosted?: {roomId:string;matchId:string};
   onPlayer?: (player:Player)=>void;
-  onInvite?: ()=>void;
+  invite?: SeatInvitation;
   children?: import('react').ReactNode;
   mode: 'room' | 'public' | 'practice';
   path: string;
@@ -199,6 +167,7 @@ export function HatterikaGame({
   const scoreOpacity = useLiveWinOpacity(active || playing);
   const key = t?.match + '-' + t?.rounds.length;
   const reveal = t && (playing || t.finished) ? t.rounds[t.rounds.length - 1] : undefined;
+  const showHand = active && t?.seated && !reveal;
   const waiting = mode === 'room' && t?.seated && !active && !reveal && !playing;
   const removeBot = t?.host && (mode !== 'practice' || t.players.length > 2) && t.players.some((p) => p.bot);
   const center = waiting ? (
@@ -342,17 +311,17 @@ export function HatterikaGame({
             </View>
           )}
           <View style={{ flex: 1, minHeight: 0 }}>
-            <View style={{ flex: 1, minHeight: 0, marginBottom: active && t.seated && !reveal ? 72 : 0 }}>
-              <FittedGameTable testID="hatterika-play-viewport">
-                <Board center={center} onInvite={playing ? undefined : onInvite}
-                  busy={busy} onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
-              </FittedGameTable>
-              {hosted ? <TableExitContext.Consumer>{icons => icons}</TableExitContext.Consumer>
+            <View style={{ flex: 1, minHeight: 0, marginBottom: showHand ? 72 : 0 }}>
+              <Board center={center} invite={playing ? undefined : invite}
+                busy={busy} onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback}
+                exitActions={showHand && tray.open ? null
+                : hosted ? <TableExitContext.Consumer>{icons => icons}</TableExitContext.Consumer>
                 : mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
                 end={canEnd ? () => setSheet('end') : undefined} />
-                : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />}
+                : (mode === 'practice' || !t.finished) && <TableExitIcons practice={mode === 'practice'} busy={busy} leave={close} />} />
+              {mode === 'room' && <TablePickerShortcuts />}
             </View>
-            {active && t.seated && !reveal && (
+            {showHand && (
               <Hand scoreOpacity={scoreOpacity} key={key} open={tray.open} onToggle={tray.toggle} me={me} table={t} busy={busy} submit={(card) => void send('bid', card)} />
             )}
           </View>

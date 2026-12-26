@@ -1,11 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { SeatInvitePopover } from '../components/SeatInvitePopover';
+import type { Session } from '../multiplayer/session';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, View, ScrollView } from 'react-native';
 import { AppText as Text } from '../components/AppText';
+import { FittedGameTable } from '../components/FittedGameTable';
 import { TableSurface } from '../components/TableSurface';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { CardBack } from '../components/CardBack';
 import { PlayerSocialEffect, useSocialHandAnchor, useTableSocial } from '../components/TableSocial';
-import { HandAreaBar } from '../components/HandAreaBar';
+import { HandAreaBar, HandAreaRow } from '../components/HandAreaBar';
+import { HandAreaOutline } from '../components/HandAreaOutline';
 import { RoomSheet } from '../components/RoomSheet';
 import { RoundResultsTable } from '../components/RoundResultsTable';
 import { fonts, useTheme } from '../theme';
@@ -302,9 +306,12 @@ function BidHint({ value, onTable = false, compact = false }: { value: number; o
   );
 }
 
+export type SeatInvitation = { session: Session; send: (recipient: string) => Promise<unknown> };
+
 export function Board({
+  exitActions,
   center,
-  onInvite,
+  invite,
   busy,
   onPlayer,
   scoreOpacity,
@@ -313,8 +320,9 @@ export function Board({
   reveal,
   playback,
 }: {
+  exitActions: ReactNode;
   center?: ReactNode;
-  onInvite?: () => void;
+  invite?: SeatInvitation;
   busy?: boolean;
   onPlayer?: (player: Player) => void;
   table: Table;
@@ -373,7 +381,17 @@ export function Board({
       : t.finished
       ? ui('hatterika.discarded')
       : ui('hatterika.all_clash') + ' · ' + note;
-  const layout = positions[onInvite ? 5 : players.length];
+  const layout = positions[invite ? 5 : players.length];
+  const nodes = useRef(new Map<number, View>()).current;
+  const [invitePosition, setInvitePosition] = useState<number | null>(null);
+  const canInvite = !!invite && invitePosition !== null && invitePosition > players.length;
+  useEffect(() => {
+    if (!canInvite) setInvitePosition(null);
+  }, [canInvite]);
+  function registerSeat(position: number, node: View | null) {
+    if (node) nodes.set(position, node);
+    else nodes.delete(position);
+  }
   const [targetX, targetY] = recipient ? layout[players.indexOf(recipient)] : [50, 50];
   const dx = (targetX / 100 - 0.5) * size.width;
   const dy = (targetY / 100 - 0.5) * size.height;
@@ -391,8 +409,7 @@ export function Board({
           ],
         }
       : undefined;
-  return (
-    <>
+  const surface = (
       <View
         testID="hatterika-board"
         onLayout={({
@@ -411,11 +428,11 @@ export function Board({
         }}
       >
         <TableSurface game="hatterika" />
-        {onInvite && layout.slice(players.length).map(([x, y], index) => {
+        {invite && layout.slice(players.length).map(([x, y], index) => {
           const position = players.length + index + 1;
           return (
-            <Pressable key={position} testID={`invite-seat-${position}`} accessibilityRole="button"
-              accessibilityLabel={ui('rooms.invite_players')} disabled={busy} onPress={onInvite}
+            <Pressable key={position} ref={node => registerSeat(position, node)} collapsable={false} testID={`invite-seat-${position}`} accessibilityRole="button"
+              accessibilityLabel={ui('rooms.invite_players')} disabled={busy} onPress={() => setInvitePosition(position)}
               style={({ pressed }) => ({
                 position: 'absolute', left: `${x - 14}%`, top: `${y}%`, marginTop: -36,
                 width: '28%', height: 72, alignItems: 'center', justifyContent: 'center',
@@ -477,7 +494,10 @@ export function Board({
               }}
             >
               <View
-                ref={(node) => social?.registerSeat(seat, node)}
+                ref={node => {
+                  registerSeat(i + 1, node);
+                  social?.registerSeat(seat, node);
+                }}
                 collapsable={false}
                 style={{ alignItems: 'center', gap: 3, maxWidth: '100%', ...(horizontal ? { flex: 1 } : {}) }}
               >
@@ -592,47 +612,55 @@ export function Board({
           <Text style={[text, { maxWidth: '40%' }]}>{ui('hatterika.seats')}</Text>
         )}
       </View>
+  );
+  return (
+    <>
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <FittedGameTable testID="hatterika-play-viewport">{surface}</FittedGameTable>
+        {exitActions}
+      </View>
+      {canInvite && <SeatInvitePopover session={invite.session} position={invitePosition} nodes={nodes}
+        onClose={() => setInvitePosition(null)}
+        onInvite={async recipient => {
+          await invite.send(recipient);
+          setInvitePosition(null);
+        }} />}
       {playback && (
         <View
           testID={'hatterika-round-' + stage}
-          style={{
-            minHeight: 72,
-            justifyContent: 'center',
-            backgroundColor: c.surface,
-            padding: 10,
-            borderTopWidth: 1,
-            borderColor: c.tableTrim,
-          }}
+          style={{ borderTopWidth: 1, borderColor: c.tableTrim }}
         >
-          <Animated.View
-            style={
-              stage === 'callout' && motion
-                ? {
-                    transform: [
-                      {
-                        scale: tween(
-                          motion,
-                          [calloutStart, calloutStart + 200, calloutStart + 350],
-                          [0.8, 1.1, 1]
-                        ),
-                      },
-                    ],
-                  }
-                : undefined
-            }
-          >
-            <Text
-              accessibilityLiveRegion="polite"
-              style={{
-                fontFamily: fonts.medium,
-                color: decided && recipient ? outcomeColor : c.text,
-                textAlign: 'center',
-                ...(stage === 'callout' && { fontFamily: fonts.editorial, fontSize: 28, color: c.accent }),
-              }}
+          <HandAreaRow minHeight={71}>
+            <Animated.View
+              style={[{ flex: 1, padding: 6 },
+                stage === 'callout' && motion
+                  ? {
+                      transform: [
+                        {
+                          scale: tween(
+                            motion,
+                            [calloutStart, calloutStart + 200, calloutStart + 350],
+                            [0.8, 1.1, 1]
+                          ),
+                        },
+                      ],
+                    }
+                  : undefined
+              ]}
             >
-              {message}
-            </Text>
-          </Animated.View>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{
+                  fontFamily: fonts.medium,
+                  color: decided && recipient ? outcomeColor : c.onTableHeader,
+                  textAlign: 'center',
+                  ...(stage === 'callout' && { fontFamily: fonts.editorial, fontSize: 28, color: c.accent }),
+                }}
+              >
+                {message}
+              </Text>
+            </Animated.View>
+          </HandAreaRow>
         </View>
       )}
     </>
@@ -675,8 +703,7 @@ export function Hand({
         borderTopLeftRadius: 20,
         borderTopRightRadius: 20,
         overflow: 'hidden',
-        borderWidth: 2,
-        borderColor: c.tableTrim,
+        padding: 2,
       }}
     >
       <HandAreaBar
@@ -783,6 +810,7 @@ export function Hand({
           />
         </ScrollView>
       )}
+      <HandAreaOutline borderWidth={2} />
     </View>
   );
 }

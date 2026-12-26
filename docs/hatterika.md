@@ -48,7 +48,7 @@ Practice with Bots works offline for guests and signed-in players. The default t
 
 ## Public play
 
-Migration 52 adds Hatterika to the distributed matchmaking and rating tables. The first two players open a 90-second confirmation window. Five confirmations start play early. Public bids use the authenticated account, match ID, completed round count, and a unique command ID. Only the caller sees their pending bid. Others see a lock until all bids arrive. The server preserves each remaining player's deadline when someone bids. A new round allows nine seconds for polling and playback before the 60-second bidding allowance.
+Migration 52 adds Hatterika to the distributed matchmaking and rating tables. The first two players open a 45-second confirmation window. Five confirmations start play early. Public bids use the authenticated account, match ID, completed round count, and a unique command ID. Only the caller sees their pending bid. Others see a lock until all bids arrive. The server preserves each remaining player's deadline when someone bids. A new round allows nine seconds for polling and playback before the 60-second bidding allowance.
 
 A missed turn spends a random remaining bid. Three consecutive misses or leaving transfers the seat to a bot. The original player forfeits to everyone who stays. If all leave, the match is abandoned and ratings stay unchanged.
 

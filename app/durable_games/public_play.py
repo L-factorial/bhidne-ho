@@ -162,12 +162,12 @@ class PublicPlay:
             """)).fetchall()
             row = await (await db.execute("""
                 SELECT s.game,s.request_id,s.offer_id,s.accepted,b.ready_at,
-                    extract(epoch FROM (coalesce(s.deadline,s.expires_at)-now()))::float8,
+                    extract(epoch FROM (coalesce(s.deadline,s.expires_at)-now()))::float8 AS remaining_seconds,
                     (SELECT count(*) FROM matchmaking_searches t WHERE t.batch_id=s.batch_id),
                     (SELECT count(*) FROM matchmaking_searches t WHERE t.batch_id=s.batch_id AND t.accepted),
                     (SELECT count(*) FROM matchmaking_searches t WHERE t.game=s.game AND t.batch_id IS NULL
                         AND t.position<s.position AND t.eligible_at<=now() AND t.expires_at>now()),
-                    extract(epoch FROM (s.eligible_at-now()))::float8, s.nickname
+                    extract(epoch FROM (s.eligible_at-now()))::float8 AS cooldown_seconds, s.nickname
                 FROM matchmaking_searches s LEFT JOIN matchmaking_batches b ON b.id=s.batch_id
                 WHERE s.player_id=%s
             """, (player,))).fetchone()

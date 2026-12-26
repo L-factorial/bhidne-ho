@@ -25,6 +25,25 @@ def test_public_nickname_length():
         clean_nickname(name + 'B')
 
 
+@pytest.mark.parametrize('game', ['marriage', 'callbreak', 'hatterika'])
+async def test_initial_confirmation_window(database, game):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues[game]
+    for i in range(1, queue.minimum + 1):
+        player = UUID(int=i)
+        await queue.join(player, uuid4())
+    # The last arrival starts the offer window in the same transaction.
+    seconds, = await (await pool.execute('''
+        SELECT extract(epoch FROM deadline - eligible_at)::int
+        FROM matchmaking_searches WHERE player_id=%s
+    ''', (player,))).fetchone()
+    assert seconds == 45
+    state = await service.state(player)
+    assert state['status'] == 'offered'
+    assert 0 < state['seconds'] <= 45
+
+
 @pytest.mark.parametrize('game,n', [('marriage',2), ('callbreak',4)])
 async def test_start_and_recover(database, game, n):
     pool, *_ = database

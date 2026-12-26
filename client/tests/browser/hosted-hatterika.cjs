@@ -35,10 +35,21 @@ const button = (page, name) => page.getByRole('button', {name, exact:true}).last
     await button(page,'Create game table').click();
     const sheet = page.getByTestId('create-game-table');
     await sheet.getByRole('tab',{name:'Hatterika!'}).click();
-    await page.getByLabel('Find player to invite').last().fill(friend.session.user_id);
-    await page.getByTestId('invite-player-suggestions').last().getByRole('button').first().click();
     await button(sheet,'Create game').click();
     await page.getByTestId('hatterika-board').waitFor();
+    const popover = page.getByTestId('seat-invite-popover');
+    await page.getByTestId('invite-seat-5').click();
+    await popover.waitFor();
+    await page.getByTestId('seat-invite-dismiss').click({position:{x:4,y:4}});
+    await popover.waitFor({state:'hidden'});
+    await page.getByTestId('invite-seat-2').click();
+    await page.getByTestId('seat-invite-input').fill(friend.session.user_id);
+    const recipient = page.getByTestId('seat-invite-player-' + friend.session.user_id);
+    await recipient.waitFor();
+    const box = await popover.boundingBox();
+    assert.ok(box.width < 230 && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height < 844);
+    await recipient.click();
+    await popover.waitFor({state:'hidden'});
     await lobby(friend.page);
     await friend.page.getByRole('button',{name:/^Join · /}).click();
     await friend.page.getByTestId('hatterika-board').waitFor();
@@ -47,6 +58,29 @@ const button = (page, name) => page.getByRole('button', {name, exact:true}).last
     assert.equal(await page.getByTestId('hatterika-room-card').count(),0);
     await page.getByRole('button',{name:/^Return to table · /i}).click();
     await page.getByTestId('hatterika-center-start').click();
+    await page.getByTestId('hand-attention-collapsed').waitFor();
+    const theme = page.getByTestId('summary-theme-picker');
+    const language = page.getByTestId('summary-language-picker');
+    const viewport = await page.getByTestId('hatterika-play-viewport').boundingBox();
+    const left = await theme.boundingBox(), right = await language.boundingBox();
+    assert.ok(left.x < 10 && right.x + right.width > 380);
+    assert.equal(left.y, viewport.y);
+    assert.equal(right.y, viewport.y);
+    await theme.click();
+    await page.getByTestId('app-theme-sheet').waitFor();
+    await button(page, 'Close themes').click();
+    await language.click();
+    await page.getByTestId('language-menu').getByRole('radio', {name:'English', exact:true}).click();
+    await page.getByTestId('language-menu').waitFor({state:'hidden'});
+    await page.getByTestId('hand-attention-collapsed').click();
+    await page.getByTestId('hatterika-tray').waitFor();
+    const dock = page.getByTestId('hatterika-hand-dock');
+    assert.deepEqual(await dock.getByTestId('hand-area-outline').boundingBox(), await dock.boundingBox());
+    const actions = page.getByTestId(/^table-(leave|end)$/);
+    assert.equal(await actions.count(), 0, 'expanded cards hide both table actions');
+    await page.getByTestId('hand-attention-expanded').click();
+    await page.getByTestId('hand-attention-collapsed').waitFor();
+    assert.equal(await actions.count(), 2, 'collapsing the tray restores both actions');
     await page.getByTestId('hand-attention-collapsed').click();
     await page.getByTestId('hatterika-card-13').click();
     await button(page,'Lock bid 13').click();
@@ -55,6 +89,18 @@ const button = (page, name) => page.getByRole('button', {name, exact:true}).last
     await friend.page.getByTestId('hatterika-card-5').click();
     await button(friend.page,'Lock bid 5').click();
     await page.getByTestId('hatterika-deciding-bid').waitFor();
+    const [leave, end, banner, chat, poke] = await Promise.all(
+      ['table-leave', 'table-end', 'hatterika-round-decision', 'collapsed-chat', 'collapsed-poke']
+        .map(id => page.getByTestId(id).boundingBox())
+    );
+    assert.equal(await page.getByTestId('game-social-controls').count(), 0);
+    assert.ok(chat.x === banner.x && poke.x + poke.width === banner.x + banner.width);
+    assert.ok(chat.y >= banner.y && poke.y === chat.y, 'chat and poke flank the round message');
+    assert.ok(leave.x < 10 && end.x + end.width > 380, 'actions occupy opposite table corners');
+    for (const action of [leave, end]) {
+      const gap = banner.y - action.y - action.height;
+      assert.ok(gap >= 0 && gap <= 20, 'actions sit just above the round banner');
+    }
     await page.getByTestId('table-leave').click();
     await button(page,'Leave Table').click();
     for (const current of pages) await current.getByTestId('hatterika-board').waitFor({state:'detached'});

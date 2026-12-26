@@ -359,7 +359,7 @@ export function FlushTable({ onResultClose, snapshot, busy, error: requestError,
         </View>}
           {!!error && <Text activity accessibilityRole="alert" style={s.error}>{uiLabel(error, 'feedback')}</Text>}
         </ScrollView>
-        {!!mine && <HandAreaOutline active={!!gameAttention(snapshot)} />}
+        {!!mine && <HandAreaOutline dialog active={!!gameAttention(snapshot)} />}
       </View></View>
     </Modal>
     <Modal transparent visible={betsOpen} onRequestClose={() => setBetsOpen(false)}>

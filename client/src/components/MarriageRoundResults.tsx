@@ -1,3 +1,4 @@
+import { ResultTableFrame } from './ResultTableFrame';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -5,7 +6,7 @@ import { ui, uiLabel } from '../i18n/copy';
 import { useUiLanguage } from '../i18n/useUiLanguage';
 import type { MarriageScores } from '../multiplayer/marriage';
 import type { RoomSnapshot } from '../screens/LiveGameTable';
-import { fonts, radii, useTheme } from '../theme';
+import { fonts, useTheme } from '../theme';
 import { AppText as Text } from './AppText';
 import { MarriageMeldCards, shownHeading } from './MarriageMeldCards';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -19,7 +20,7 @@ export function MarriageRoundResults({ snapshot, scores }: Props) {
   const compact = useWindowDimensions().width < 360;
   const { colors: c } = useTheme();
   return <>
-    <View testID="round-results-table" style={{ backgroundColor: c.surface, borderColor: c.tableTrim, borderWidth: 1, borderRadius: radii.large, overflow: 'hidden' }}>
+    <ResultTableFrame testID="round-results-table">
       <View style={[s.row, { paddingVertical: 16, flexWrap: 'wrap', justifyContent: 'space-between' }]}>
         <Text accessibilityRole="header" style={{ fontSize: compact ? 16 : 18 }}>{ui('flush.round_complete')}</Text>
         <Text style={{ color: c.warning, backgroundColor: c.warningSoft, padding: 6, borderRadius: 8 }}>
@@ -33,7 +34,7 @@ export function MarriageRoundResults({ snapshot, scores }: Props) {
         <View style={{ width: 16 }} />
       </View>
       {scores.players.map(score => <PlayerRow key={score.player_id} snapshot={snapshot} scores={scores} score={score} compact={compact} />)}
-    </View>
+    </ResultTableFrame>
     <Text style={{ color: c.textMuted, textAlign: 'center' }}>{ui('marriage.tap_for_points')}</Text>
   </>;
 }

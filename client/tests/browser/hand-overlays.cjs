@@ -1,3 +1,4 @@
+const checkOutline = require('./helpers/check-outline.cjs');
 // Synthetic fixtures only. Compare the actual table before/after hand expansion.
 const assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -15,8 +16,10 @@ const {fixture}=require('./game-stats.cjs');
    const expand=header.getByTestId(/^hand-attention-/);
    if(await expand.getAttribute('data-testid')==='hand-attention-expanded')await expand.click();
    await page.waitForTimeout(300);
+   await checkOutline(page.getByTestId('hand-area-outline'));
    const before=await table.boundingBox();
    await expand.click();await page.waitForTimeout(400);
+   await checkOutline(page.getByTestId('hand-area-outline'));
    const after=await table.boundingBox();
    for(const key of ['x','y','width','height'])assert.ok(Math.abs(before[key]-after[key])<2,`${kind} ${width}: ${key} changed ${before[key]} -> ${after[key]}`);
    if(kind==='marriage'){

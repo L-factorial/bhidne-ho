@@ -1,4 +1,4 @@
-"""The first pair opens a single 90-second collection and confirmation window."""
+"""The first pair opens a single 45-second collection and confirmation window."""
 from .matchmaking import INITIAL, MatchmakingQueue
 
 

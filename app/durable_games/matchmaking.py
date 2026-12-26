@@ -15,7 +15,7 @@ from app.player_blocks.service import policy_read_lock
 from .inbox import PostgresInboxStore
 from .social import NotificationProducer
 
-INITIAL = timedelta(seconds=90)
+INITIAL = timedelta(seconds=45)
 REPLACEMENT = timedelta(seconds=30)
 FORMATION = timedelta(minutes=3)
 SEARCH = timedelta(minutes=30)

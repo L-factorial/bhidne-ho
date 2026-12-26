@@ -1,3 +1,4 @@
+const checkOutline = require('./helpers/check-outline.cjs');
 // Local completed-round fixtures; no live accounts or writes.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
@@ -15,6 +16,7 @@ const {fixture}=require('./game-stats.cjs');
    s.flush.private.public=pub;s.flush.private.actions.kinds=[];
   });
   const {page}=f,overlay=page.getByTestId('flush-show-overlay');await overlay.waitFor();
+  await checkOutline(overlay.getByTestId('hand-area-outline'));
   const hands=overlay.getByRole('tab',{name:'Shown hands',exact:true}),results=overlay.getByRole('tab',{name:'Results',exact:true});
   assert.equal(await overlay.getByTestId('flush-result-winner').innerText(), 'Winner: Player 1');
   assert.equal(await hands.getAttribute('aria-selected'),'true');
@@ -26,6 +28,7 @@ const {fixture}=require('./game-stats.cjs');
   assert.deepEqual(await hands.boundingBox(),headerBefore,'tabs stay fixed while content scrolls');
   await results.click();await overlay.getByTestId('flush-result-summary').waitFor();
   assert.equal(await overlay.getByTestId('flush-card-arc').count(),0);
+  await checkOutline(overlay.getByTestId('result-table-outline'));
   assert.equal(await overlay.getByTestId('result-value-1-2').innerText(),'+8');
   await page.screenshot({path:`/private/tmp/flush-result-summary-${width}.png`});
   await overlay.getByRole('button',{name:'Close final show',exact:true}).click();

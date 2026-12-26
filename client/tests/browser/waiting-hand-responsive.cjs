@@ -1,3 +1,4 @@
+const checkOutline = require('./helpers/check-outline.cjs');
 // Isolated snapshots; verifies shared waiting headers across all games.
 const assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -11,6 +12,7 @@ const {fixture}=require('./game-stats.cjs');
   });
   if(width===390)await f.page.addStyleTag({content:'[data-testid="waiting-hand-area"] [dir="auto"] { font-size: 24px !important; line-height: 35px !important; }'});
   const bar=f.page.getByTestId('waiting-hand-area');await bar.waitFor();
+  await checkOutline(bar.getByTestId('hand-area-outline'));
   const header=bar.getByTestId('hand-area-header');
   const box=await bar.boundingBox(),hb=await header.boundingBox();
   assert.ok(box.width>=width-70&&hb.width===box.width,`${kind}: waiting hand fills its container`);

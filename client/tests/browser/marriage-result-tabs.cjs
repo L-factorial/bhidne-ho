@@ -1,3 +1,4 @@
+const checkOutline = require('./helpers/check-outline.cjs');
 // Engine-generated completion, isolated HTTP snapshots, no live game/account writes.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
@@ -47,6 +48,7 @@ function apply(s,view,finished){s.status=finished?'finished':'playing';s.marriag
   await page.screenshot({path:`${out}/game-results-${width}.png`});
   await panel.getByText('Final winning combination',{exact:true}).evaluate(node=>node.scrollIntoView({block:'start'}));await page.screenshot({path:`${out}/winning-combination-${width}.png`});
   await panel.getByRole('tab',{name:'Points',exact:true}).click();await page.getByTestId('marriage-points').waitFor();
+  await checkOutline(panel.getByTestId('result-table-outline'));
   const table=panel.getByTestId('round-results-table'),scores=views.after.public.scores;
   const signed=n=>n>0?'+'+n:String(n);
   await table.getByText('Total maal '+scores.total_maal,{exact:true}).waitFor();

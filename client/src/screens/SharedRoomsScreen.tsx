@@ -655,7 +655,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   </FormScrollView>
   {session&&!expired&&<HatterikaRoom key={session.user_id} session={session} room={hatterikaRoom}
     close={()=>setHatterikaRoom(undefined)} />}
-  {session&&!expired&&<CreateTableSheet visible={createTableOpen} runtime={shared.runtime} session={session} rooms={enterRooms} playerName={greetingName??''} roomActions={shared.roomActions} onClose={()=>setCreateTableOpen(false)} onHatterika={target=>{
+  {session&&!expired&&<CreateTableSheet visible={createTableOpen} runtime={shared.runtime} session={session} rooms={ownedRooms} playerName={greetingName??''} roomActions={shared.roomActions} onClose={()=>setCreateTableOpen(false)} onHatterika={target=>{
     setLinkedMatch(undefined);
     setLinkedEntry(undefined);
     setHatterikaRoom(target);

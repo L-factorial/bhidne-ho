@@ -33,7 +33,7 @@ async def test_pair_opens_fixed_window_and_five_confirmations_finish_early(datab
         SELECT extract(epoch from expires_at-clock_timestamp())::int
         FROM matchmaking_batches WHERE id=%s
     """, (pair.batch_id,))).fetchone()
-    assert 0 < seconds <= 90
+    assert 0 < seconds <= 45
     for player, offer in await offers(pool):
         assert (await queue.respond(player, offer, accept=True)).ready_at is None
     for player in players[2:]:
