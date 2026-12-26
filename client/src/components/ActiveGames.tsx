@@ -22,9 +22,10 @@ import {playFeed,type PlayTable,type PlayInvitation} from '../multiplayer/playFe
 import {retryingError,playerError} from '../multiplayer/playerError';
 import {EmptyTablesArtwork,NoMatchingTablesArtwork} from './GameArtwork';
 
+import type {RoomListing} from '../hatterika/table';
 export type ActiveTable = PlayTable;
-const filters = [['all', 'All'], ['flush', 'Flush'], ['marriage', 'Marriage'], ['callbreak', 'Call Break']] as const;
-export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, onCreateTable, activity, runtime }: { active?:boolean; runtime?:OriginalDistributedRuntime|null; activity?: { observeActivity: (listener: () => void) => () => void }; onCreateTable: () => void; onBrowseRooms: () => void; session: Session; busy: boolean; enter: (table: ActiveTable, action: TableEntry) => void }) {
+const filters = [['all', 'All'], ['hatterika','Hatterika!'], ['flush', 'Flush'], ['marriage', 'Marriage'], ['callbreak', 'Call Break']] as const;
+export function ActiveGames({ active=true, session, busy, enter, openHatterika, onBrowseRooms, onCreateTable, activity, runtime }: { openHatterika:(table:RoomListing)=>void; active?:boolean; runtime?:OriginalDistributedRuntime|null; activity?: { observeActivity: (listener: () => void) => () => void }; onCreateTable: () => void; onBrowseRooms: () => void; session: Session; busy: boolean; enter: (table: ActiveTable, action: TableEntry) => void }) {
   useUiLanguage();
   const visibleActivity=useVisibleActivity(active);
   const [artworkTheme]=useState(()=>{const ids=Object.keys(cardPreviewImages) as CardThemeId[];return ids[Math.floor(Math.random()*ids.length)];});
@@ -36,6 +37,8 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
   const { colors: c } = useTheme();
   const [actionError,setActionError]=useState(''),[discarding,setDiscarding]=useState(false);
   const requestVersion=useRef(0);
+  const [roomError,setRoomError]=useState(false);
+  const [roomTables,setRoomTables]=useState<RoomListing[]>([]);
   const [tables, setTables] = useState<ActiveTable[]>([]);
   const [filter, setFilter] = useState<(typeof filters)[number][0]>("all");
   const [loaded, setLoaded] = useState(false), [refreshing, setRefreshing] = useState(false);
@@ -51,10 +54,16 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
       if (pending) { dirty = true; return; }
       pending = true; setRefreshing(true);
       try {
+        const roomRead = request<RoomListing[]>('/hatterika',session,undefined,controller.signal).then(rows=>{
+          if(!controller.signal.aborted && Array.isArray(rows)){
+            setRoomTables(rows);
+            setRoomError(false);
+          }
+        }).catch(()=>{ if(!controller.signal.aborted)setRoomError(true); });
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
             const version=requestVersion.current;
-            const [active,invitations] = await Promise.all([request<ActiveTable[]>('/active-tables', session, undefined, controller.signal),request<PlayInvitation[]>('/test-games/invitations',session,undefined,controller.signal)]);
+            const [active,invitations] = await Promise.all([request<ActiveTable[]>('/active-tables', session, undefined, controller.signal),request<PlayInvitation[]>('/test-games/invitations',session,undefined,controller.signal),roomRead]);
             const data=playFeed(active.filter(isVisiblePlayTable),invitations);
             if (!controller.signal.aborted && version===requestVersion.current) { setTables(data); setLoaded(true); setError(''); }
             return;
@@ -77,7 +86,9 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
     return () => { controller.abort(); unsubscribe?.(); clearInterval(timer); clearTimeout(retryTimer); cancelDelay?.(); subscription.remove(); };
   }, [session.token, refresh, activity, visibleActivity]);
   const visible = tables.filter(table => filter === 'all' || table.game_type === filter);
-  const hasTables = tables.length > 0;
+  const visibleRooms = filter==='all'||filter==='hatterika'?roomTables:[];
+  const total = tables.length + roomTables.length;
+  const hasTables = total > 0;
   const selectedGame = uiLabel(filters.find(([key]) => key === filter)?.[1] || '', 'rooms');
   useEffect(() => { if (loaded && !hasTables) setFilter('all'); }, [loaded, hasTables]);
   async function leaveTable(table:ActiveTable){
@@ -113,6 +124,7 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
   return <View testID="active-games" style={{ gap: 14, paddingVertical: 16 }}>
     {hasTables && createButton(true)}
     {!hasTables && loaded && refreshing && <ActivityLine placement="overlay" />}
+    {roomError && <Text accessibilityRole="alert" style={{color:c.warning}}>{ui('hatterika.title')} · {ui('hatterika.refresh')}</Text>}
     {!!actionError&&<Text accessibilityRole="alert" style={{color:c.danger}}>{actionError}</Text>}
     {hasTables && <><View testID="active-games-heading" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <ActivityLine placement="header" active={refreshing} />
@@ -122,7 +134,7 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
     <View testID="active-game-filters" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="tablist" accessibilityLabel={ui("rooms.filter_active_games")}>
       {filters.map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityLabel={ui("ledger.count_games", { "count": uiLabel(label, "rooms") })} accessibilityState={{ selected: filter === value }} aria-selected={filter === value} onPress={() => setFilter(value)} style={{ ...gameTabFinish(c, filter === value), minHeight: 44, paddingHorizontal: 14, paddingVertical: 8, maxWidth: '100%', borderRadius: radii.large, borderWidth: 1, borderColor: c.tableTrim, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 }}>{uiLabel(label, 'rooms')}</Text>
-        {loaded && <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontSize: 12 }}>{value === 'all' ? tables.length : tables.filter(table => table.game_type === value).length}</Text>}
+        {loaded && <Text style={{ color: filter === value ? c.onCoin : c.textMuted, fontSize: 12 }}>{value === 'all' ? total : value==='hatterika'?roomTables.length:tables.filter(table => table.game_type === value).length}</Text>}
       </Pressable>)}
     </View></>}
     {!!error && isActivityCopy(error) && <ActivityLine placement="overlay" />}
@@ -131,7 +143,7 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
       <Text style={{ color: c.textMuted }}>{loaded ? ui("common.showing_the_last_available_tables_try_refreshing_again") : ui("feedback.check_your_connection_and_try_again")}</Text>{retry}
     </View>}
     {!loaded && !error && <View testID="active-games-loading" style={{minHeight:120,justifyContent:'center',padding:16}}><ActivityLine /></View>}
-    {loaded && !error && !visible.length && <View testID="active-games-empty" style={{ alignItems: 'center', justifyContent:'center', gap: 16, padding: 24, paddingVertical:hasTables?28:32, backgroundColor: c.surface, borderRadius: radii.large, borderWidth: 1, borderColor: c.border, minHeight:hasTables?244:320 }}>
+    {loaded && !error && !visible.length && !visibleRooms.length && <View testID="active-games-empty" style={{ alignItems: 'center', justifyContent:'center', gap: 16, padding: 24, paddingVertical:hasTables?28:32, backgroundColor: c.surface, borderRadius: radii.large, borderWidth: 1, borderColor: c.border, minHeight:hasTables?244:320 }}>
       {hasTables ? <NoMatchingTablesArtwork color={c.accent}/> : <EmptyTablesArtwork theme={artworkTheme}/>}
       <Text accessibilityRole="header" style={{ color: c.text, fontFamily: fonts.editorial, fontSize: typography.pageTitle, textAlign: 'center' }}>{hasTables ? ui('rooms.no_game_tables_right_now', {game:selectedGame}) : ui('rooms.empty_tables_title')}</Text>
       <Text style={{ color: c.textMuted, textAlign: 'center', lineHeight: 23, maxWidth:360 }}>{hasTables ? ui('rooms.empty_filtered_games_help', {game:selectedGame}) : ui('rooms.empty_tables_welcome')}</Text>
@@ -143,6 +155,14 @@ export function ActiveGames({ active=true, session, busy, enter, onBrowseRooms, 
       </Pressable>
       </View>
     </View>}
+    {visibleRooms.map(table=>{
+      const tableName=ui('hatterika.title')+' · '+table.name;
+      return <Pressable key={table.room_id} testID="hatterika-room-card" accessibilityRole="button"
+        disabled={busy||discarding} onPress={()=>openHatterika(table)}
+        style={{minHeight:64,borderRadius:radii.large,padding:16,justifyContent:'center',backgroundColor:c.surface,borderWidth:1,borderColor:c.accent}}>
+        <Text style={{color:c.accent,fontFamily:fonts.medium}}>{ui(table.seated?'rooms.return_to_table_tablename':'common.join_tablename',{tableName})}</Text>
+      </Pressable>;
+    })}
     <CreationCards runtime={runtime} onReleased={()=>setRefresh(value=>value+1)} onReturn={table=>enter(table,'watch')} kind="table" matches={tables.map(table=>table.match_id)}/>
     {visible.map(table => <PlayTableCard key={`${table.room_id}:${table.match_id}`} table={table} busy={busy||discarding} enter={action => enter(table, action)} declineInvitation={()=>void declineInvitation(table)} leave={()=>void leaveTable(table)}/>)}
   </View>;

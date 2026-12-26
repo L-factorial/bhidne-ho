@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { MarriageMeldCards } from '../components/MarriageMeldCards';
+import { CompactCardFace } from '../components/CompactCardFace';
 import { physicalLabel } from '../multiplayer/marriage';
 import { HatterikaGame } from '../screens/HatterikaRoom';
 import { botSchedule, lobby, lockBot, practiceMove, practiceView, restorePractice, type PracticeTable } from './hatterika';
@@ -587,9 +588,15 @@ export function Practice({
                             <>
                               <Text style={label}>{ui('marriage.final_combo')}</Text>
                               {round.tiplu && (
-                                <Text style={detail}>
-                                  {ui('marriage.maal')} · {physicalLabel(round.tiplu.card_id)}
-                                </Text>
+                                <View testID="practice-result-maal" style={{ ...row, alignItems: 'center' }}>
+                                  <Text style={{ ...label, color: c.accent }}>{ui('marriage.maal')}</Text>
+                                  <View accessible accessibilityRole="image" accessibilityLabel={physicalLabel(round.tiplu.card_id)}
+                                    style={{ width: 54, height: 78, borderRadius: 7, borderWidth: 1,
+                                      borderColor: c.cardBorder, backgroundColor: c.cardFace,
+                                      alignItems: 'center', justifyContent: 'center' }}>
+                                    <CompactCardFace rank={round.tiplu.rank} suit={round.tiplu.suit} />
+                                  </View>
+                                </View>
                               )}
                               <MarriageMeldCards groups={round.winning} />
                             </>

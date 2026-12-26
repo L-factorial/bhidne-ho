@@ -419,6 +419,8 @@ test('pending button requests retain diagnostics but present a line during autom
 });
 
 test('private Hatterika table and social requests use the shared authenticated API', () => {
+  assert.equal(sharedPlatformPath('/hatterika'), true);
+  assert.equal(sharedPlatformPath('/hatterika', {}), false);
   assert.equal(sharedPlatformPath('/hatterika/room-1?social_tag=abc'), true);
   assert.equal(sharedPlatformPath('/hatterika/room-1/social', { event: { kind: 'chat' } }), true);
   assert.equal(sharedPlatformPath('/hatterika/room-1/social/other'), false);

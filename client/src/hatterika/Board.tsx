@@ -303,12 +303,14 @@ function BidHint({ value, onTable = false, compact = false }: { value: number; o
 }
 
 export function Board({
+  onPlayer,
   scoreOpacity,
   table: t,
   me,
   reveal,
   playback,
 }: {
+  onPlayer?: (player: Player) => void;
   table: Table;
   me: string;
   reveal?: Reveal;
@@ -464,7 +466,11 @@ export function Board({
                     ...(receives ? { boxShadow: '0 0 12px ' + outcomeColor } : {}),
                   }}
                 >
-                  <PlayerAvatar size={36} uri={p.avatar ?? undefined} />
+                  {onPlayer && !p.bot && p.id !== me ?
+                    <Pressable accessibilityRole="button" accessibilityLabel={ui('common.player_profile')+' · '+p.name}
+                      hitSlop={5} onPress={() => onPlayer(p)}>
+                      <PlayerAvatar size={36} uri={p.avatar ?? undefined} />
+                    </Pressable> : <PlayerAvatar size={36} uri={p.avatar ?? undefined} />}
                 </Animated.View>
                 <View
                   style={{

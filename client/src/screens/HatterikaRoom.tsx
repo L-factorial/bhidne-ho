@@ -1,3 +1,10 @@
+import { InvitePicker } from '../components/CreateTableForm';
+import { RoomMemberDetails } from '../components/RoomMemberDetails';
+import { RoomSheet } from '../components/RoomSheet';
+import { request } from '../multiplayer/api';
+import { playerError } from '../multiplayer/playerError';
+import type { InvitePlayer } from '../multiplayer/inviteSuggestions';
+import type { Player } from '../hatterika/table';
 import { useLiveWinOpacity } from '../multiplayer/useLiveWinOpacity';
 import { useHandDrawer } from '../multiplayer/handDrawer';
 import { sessionTime } from '../multiplayer/tableSession';
@@ -18,12 +25,16 @@ import { useUiLanguage } from '../i18n/useUiLanguage';
 import type { Session, Room } from '../multiplayer/session';
 import { useRoundPlayback } from '../hatterika/roundPlayback';
 import { RoomSocial } from '../hatterika/RoomSocial';
-import { signed, useGame } from '../hatterika/table';
+import { signed, useGame, useReservedTable } from '../hatterika/table';
 import { Button, Board, Hand, Summary, name } from '../hatterika/Board';
 
 type Props = { room: Room; session: Session };
-export function HatterikaRoom({ room, session, open, close }: Props & { open: boolean; close: () => void }) {
+export function HatterikaRoom({ room, session, open, resume, close }: Props & { open: boolean; resume: () => void; close: () => void }) {
   const { theme } = useTableTheme();
+  const reserved = useReservedTable(session, !open);
+  if (!open && reserved?.room_id === room.room_id) {
+    return <Button label={ui('rooms.return_to_table_tablename',{tableName:ui('hatterika.title')})} onPress={resume}/>;
+  }
   return (
     <GameModalRoot visible={open} onRequestClose={close}>
       {open && (
@@ -37,14 +48,45 @@ export function HatterikaRoom({ room, session, open, close }: Props & { open: bo
 
 function Game({ room, session, close }: Props & { close: () => void }) {
   const game = useGame(room.room_id, session);
-  const content = <HatterikaGame {...game} mode="room" me={session.user_id} path={room.name} close={close} />;
+  const [player,setPlayer] = useState<Player>();
+  const [inviting,setInviting] = useState(false);
   const t = game.table;
+  const content = <><HatterikaGame {...game} onPlayer={setPlayer} onInvite={()=>setInviting(true)} mode="room" me={session.user_id} path={room.name} close={close} />
+    {player && <RoomMemberDetails member={{user_id:player.id,display_name:player.name,avatar_url:player.avatar}}
+      session={session} onClose={()=>setPlayer(undefined)}/>}
+    {inviting && t && <InviteSheet room={room} session={session} version={t.version} close={()=>setInviting(false)}/>}
+  </>;
   if (!t?.match || !t.seated) return <GameModalContent>{content}</GameModalContent>;
   return (
     <RoomSocial key={t.match} table={t} session={session} room={room.room_id} connected={game.error !== 'refresh'}>
       {content}
     </RoomSocial>
   );
+}
+
+function InviteSheet({room,session,version,close}: Props & {version:string;close:()=>void}) {
+  const {colors:c}=useTheme();
+  const [invitees,setInvitees]=useState<InvitePlayer[]>([]);
+  const [pending,setPending]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [sent,setSent]=useState(false);
+  async function invite(){
+    setBusy(true);setError('');
+    try {
+      await request('/hatterika/'+encodeURIComponent(room.room_id),session,
+        {kind:'invite',version,invitees:invitees.map(p=>p.user_id)});
+      setSent(true);
+    } catch(reason){setError(playerError(reason));}
+    finally{setBusy(false);}
+  }
+  return <RoomSheet visible title={ui('rooms.invite_people')} onClose={close}>
+    {sent ? <Text accessibilityLiveRegion="polite" style={{color:c.text}}>{ui('rooms.invitations_sent')}</Text> : <>
+      <InvitePicker hatterika {...{session,invitees,setInvitees,busy}} onUnselectedInviteQueryChange={setPending}/>
+      {!!error && <Text accessibilityRole="alert" style={{color:c.danger}}>{error}</Text>}
+      <Button primary disabled={busy||pending||!invitees.length} label={ui('rooms.send_invitations')} onPress={()=>void invite()}/>
+    </>}
+  </RoomSheet>;
 }
 
 function RoomClock({ remaining, idle }: { remaining: number; idle: boolean }) {
@@ -69,6 +111,7 @@ function RoomClock({ remaining, idle }: { remaining: number; idle: boolean }) {
 }
 
 export function HatterikaGame({
+  onPlayer, onInvite,
   table: t,
   send,
   busy,
@@ -80,6 +123,8 @@ export function HatterikaGame({
   status,
   children,
 }: {
+  onPlayer?: (player:Player)=>void;
+  onInvite?: ()=>void;
   children?: import('react').ReactNode;
   mode: 'room' | 'public' | 'practice';
   path: string;
@@ -234,7 +279,7 @@ export function HatterikaGame({
           <View style={{ flex: 1, minHeight: 0 }}>
             <View style={{ flex: 1, minHeight: 0, marginBottom: active && t.seated && !reveal ? 72 : 0 }}>
               <FittedGameTable testID="hatterika-play-viewport">
-                <Board scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
+                <Board onPlayer={onPlayer} scoreOpacity={scoreOpacity} table={t} me={me} reveal={reveal} playback={playback} />
               </FittedGameTable>
               {mode === 'room' ? t.seated && <TableExitIcons busy={busy} leave={() => setSheet('leave')}
                 end={t.host && active ? () => setSheet('end') : undefined} />
@@ -255,6 +300,8 @@ export function HatterikaGame({
           )}
           {!playing && (!active || !t.seated) && (
             <View style={[row, { padding: 8, backgroundColor: c.surface }]}>
+              {onInvite && t.seated && !t.released && t.players.length < 5 &&
+                <Button disabled={busy} label={ui('rooms.invite_people')} onPress={onInvite}/>}
               {mode === 'public' ? (
                 <Button primary disabled={busy} label={ui('rooms.back_to_public_play')} onPress={close} />
               ) : !t.seated ? (

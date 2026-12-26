@@ -57,6 +57,7 @@ const messages: Record<string, UiKey> = {
   'This offer is no longer available.': 'feedback.offer_gone',
   'Room is no longer available.': 'feedback.item_unavailable',
   'This table is no longer available.': 'feedback.item_unavailable',
+  'No seat available.': 'hatterika.unavailable',
   'Invitation recipient not found.': 'feedback.invite_player_missing',
   'An authenticated player is required.': 'feedback.session_sign_in',
 

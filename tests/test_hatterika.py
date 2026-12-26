@@ -217,6 +217,56 @@ async def test_distributed_room_access(database):
         assert 'no-store' in joined.headers['cache-control']
 
 
+async def test_room_invitations_and_return_to_seat(database):
+    from test_distributed_platform import application, signup
+    pool = database[0]
+    async with application(pool) as (client, app, server):
+        host, a = await signup(client, 'host_cards')
+        guest, b = await signup(client, 'guest_cards')
+        other, c = await signup(client, 'other_cards')
+        await pool.execute("INSERT INTO room_memberships(room_id,user_id) VALUES ('room',%s)",
+                           (UUID(host['user_id'][5:]),))
+        url = '/hatterika/room'
+        async def listing(headers):
+            response = await client.get('/hatterika', headers=headers)
+            assert response.is_success, response.text
+            return response.json()
+
+        from app.player_blocks.service import BlockService
+        await BlockService(pool).set(guest['user_id'], host['user_id'], True)
+        create = dict(kind='join', version='', invitees=[guest['user_id']])
+        assert (await client.post(url, headers=a, json=create)).status_code == 403
+        assert await listing(a) == await listing(b) == []
+        await BlockService(pool).set(guest['user_id'], host['user_id'], False)
+        first = await client.post(url, headers=a, json=create)
+        assert first.is_success, first.text
+        assert 'invites' not in first.json()
+        assert await listing(a) == [dict(room_id='room', name='Room', seated=True)]
+        assert await listing(b) == [dict(room_id='room', name='Room', seated=False)]
+        assert await listing(c) == []
+        assert (await client.get(url, headers=b)).status_code == 403
+        version = first.json()['version']
+        invite = dict(kind='invite', version=version, invitees=[other['user_id']])
+        assert (await client.post(url, headers=a, json=invite)).is_success
+        assert await listing(c) == await listing(b)
+        await BlockService(pool).set(other['user_id'], host['user_id'], True)
+        assert await listing(c) == []
+        assert (await client.post(url, headers=a, json=invite)).status_code == 403
+        await BlockService(pool).set(other['user_id'], host['user_id'], False)
+        assert await listing(c) == []
+        assert (await client.post(url, headers=a, json=invite)).is_success
+        assert await listing(c) == await listing(b)
+        await pool.execute("INSERT INTO room_memberships(room_id,user_id) VALUES ('room',%s)",
+                           (UUID(guest['user_id'][5:]),))
+        assert (await client.post(url, headers=b, json=invite)).status_code == 409
+        joined = await client.post(url, headers=b, json=dict(kind='join', version=version))
+        assert joined.is_success
+        assert await listing(b) == await listing(a)
+        left = await client.post(url, headers=a, json=dict(kind='leave', version=joined.json()['version']))
+        assert left.is_success and await listing(a) == [] and await listing(c) == []
+        assert (await client.post(url, headers=a, json=dict(kind='join', version=left.json()['version']))).is_success
+
+
 async def test_private_match_social(database):
     from test_distributed_platform import application, signup
     from app.player_blocks.service import BlockService

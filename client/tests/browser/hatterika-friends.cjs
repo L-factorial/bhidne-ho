@@ -1,0 +1,69 @@
+// Run against the guest-enabled disposable memory API serving the Expo export.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const { openRoomHatterika } = require('./helpers/open-room-hatterika.cjs');
+const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8117';
+const button = (page, name) => page.getByRole('button', { name, exact: true }).last();
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const pages = [];
+  async function guest(display_name) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    pages.push(page);
+    page.setDefaultTimeout(8000);
+    const session = await (await page.request.post(site + '/auth/guest', { data: { display_name } })).json();
+    assert.ok(session.token);
+    await page.addInitScript(session => sessionStorage.setItem('bhidne.session.v1:' + location.origin,
+      JSON.stringify({ session })), session);
+    return { page, session };
+  }
+  async function lobby(page) {
+    await page.goto(site + '/index.html');
+    await page.getByTestId('play-with-friends').click();
+  }
+  async function select(page, session) {
+    await page.getByLabel('Find player to invite').last().fill(session.user_id);
+    await page.getByTestId('invite-player-suggestions').last().getByRole('button').first().click();
+  }
+  try {
+    const { page, session } = await guest('Maya');
+    const friend = await guest('Ravi');
+    const third = await guest('Sara');
+    await lobby(page);
+    await button(page, 'Create game table').click();
+    const sheet = page.getByTestId('create-game-table');
+    await sheet.getByRole('tab', { name: 'Hatterika!' }).click();
+    await select(page, friend.session);
+    await button(sheet, 'Create game').click();
+    await button(page, 'Invite people').click();
+    await select(page, third.session);
+    await button(page, 'Send invitations').click();
+    await page.getByText('Invitations sent.', { exact: true }).waitFor();
+    await lobby(third.page);
+    await third.page.getByTestId('hatterika-room-card').waitFor();
+    await lobby(friend.page);
+    await friend.page.getByTestId('hatterika-room-card').click();
+    await button(friend.page, 'Join table').click();
+    await lobby(page);
+    await page.getByTestId('hatterika-room-card').filter({ hasText: 'Return to table' }).click();
+    await button(page, 'Player profile · Ravi').click();
+    await button(page, 'Add friend').click();
+    await page.getByText('Friend request sent', { exact: true }).last().waitFor();
+    await button(page, 'Close player profile').click();
+    await page.getByTestId('table-leave').click();
+    await button(page, 'Leave table').click();
+    await page.getByTestId('hatterika-clock').waitFor({state:'detached'});
+    await page.getByTestId('room-hero').waitFor();
+    const listings = await page.request.get(site + '/hatterika', { headers: { Authorization: 'Bearer ' + session.token } });
+    assert.deepEqual(await listings.json(), []);
+    await openRoomHatterika(page);
+    await page.getByTestId('hatterika-clock').waitFor();
+    await button(page, 'Player profile · Ravi').waitFor();
+  } catch (error) {
+    for (const page of pages) console.error((await page.locator('body').innerText()).slice(-450));
+    throw error;
+  } finally {
+    await browser.close();
+  }
+})();

@@ -420,7 +420,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.invite_to_room")} onPress={() => { setInviteOpen(true); setRoomPanel("members"); }} style={{ borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary, paddingHorizontal: 20, minHeight: 44, borderRadius: radii.medium, justifyContent: 'center' }}><Text style={{ color: colors.onPrimary, fontFamily: fonts.medium }}>{ui("rooms.invite")}</Text></Pressable>
           </View>
         </View>
-        {session && !expired && !gameOpen && <HatterikaRoom open={hatterikaRoom===room.room_id} close={()=>setHatterikaRoom(undefined)} key={room.room_id+session.user_id} session={session} room={room} />}
+        {session && !expired && !gameOpen && <HatterikaRoom resume={()=>setHatterikaRoom(room.room_id)} open={hatterikaRoom===room.room_id} close={()=>setHatterikaRoom(undefined)} key={room.room_id+session.user_id} session={session} room={room} />}
         {!roomTablesLoading && !gameOpen && roomPanel === null && chat.navigation}
         <View style={[styles.columns, { flex: 1 }]}>
           <View style={styles.mainColumn}>
@@ -544,7 +544,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
               autoCapitalize="none" autoCorrect={false} textContentType="username" style={styles.input} />
             {authMode === 'signup' && <SignupValidation field="username" value={username}/>}
             <FormInput ref={passwordInput} accessibilityLabel={ui("common.password")} placeholder={ui("common.password")} placeholderTextColor={colors.textMuted}
-              value={password} onChangeText={setPassword} maxLength={128} editable={!shared.loggingIn}
+              value={password} onChangeText={setPassword} maskWhenBlurred={authMode === 'signup'} maxLength={128} editable={!shared.loggingIn}
               secureTextEntry textContentType={authMode === 'signup' ? 'newPassword' : 'password'} style={styles.input}
               returnKeyType={authMode === 'signup' ? 'next' : 'go'} submitBehavior="submit" onSubmitEditing={() => {
                 if (authMode === 'signup') confirmPasswordInput.current?.focus();
@@ -555,7 +555,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
             {authMode === 'signup' && <>
               <FormInput ref={confirmPasswordInput} accessibilityLabel={ui("common.confirm_password")} aria-required
                 placeholder={ui("common.confirm_password")} placeholderTextColor={colors.textMuted}
-                value={confirmPassword} onChangeText={setConfirmPassword} maxLength={128} editable={!shared.loggingIn}
+                value={confirmPassword} onChangeText={setConfirmPassword} maskWhenBlurred maxLength={128} editable={!shared.loggingIn}
                 secureTextEntry textContentType="newPassword" autoCapitalize="none" autoCorrect={false}
                 style={styles.input} returnKeyType="go" onSubmitEditing={submitAccount} />
               <SignupValidation field="confirm" value={confirmPassword} password={password}/>
@@ -635,7 +635,17 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
         {session && !expired && lobbyTab === 'players' && <View style={styles.playersArea}>
           <FriendsPanel session={session} initialFriendId={friendNotification} friendLimit={friendNotification?undefined:6} />
         </View>}
-        {session && !expired && <RetainedLobbyTab key={session.user_id+':'+session.token+'-games'} active={lobbyTab==='games'}><ActiveGames active={lobbyTab==='games'} runtime={shared.runtime} activity={shared.runtime?.root} onCreateTable={() => setCreateTableOpen(true)} onBrowseRooms={() => {setLobbyTab('rooms');setRoomTab('friends');}} session={session} busy={busy} enter={(table, action) => void enterActiveTable(table, action)} /></RetainedLobbyTab>}
+        {session && !expired && <RetainedLobbyTab key={session.user_id+':'+session.token+'-games'} active={lobbyTab==='games'}><ActiveGames openHatterika={async table=>{
+          if(busy||roomOperationPending.current)return;
+          const target=enterRooms.find(item=>item.room_id===table.room_id);
+          roomOperationPending.current=true;setBusy(true);
+          try{
+            setLinkedMatch(undefined);setLinkedEntry(undefined);
+            if(target)enterRoom(target);
+            else if(!await shared.joinRoom({room_id:table.room_id,name:table.name,members:[]}))return;
+            setHatterikaRoom(table.room_id);
+          }finally{roomOperationPending.current=false;setBusy(false);}
+        }} active={lobbyTab==='games'} runtime={shared.runtime} activity={shared.runtime?.root} onCreateTable={() => setCreateTableOpen(true)} onBrowseRooms={() => {setLobbyTab('rooms');setRoomTab('friends');}} session={session} busy={busy} enter={(table, action) => void enterActiveTable(table, action)} /></RetainedLobbyTab>}
 
       </>}
     </View>

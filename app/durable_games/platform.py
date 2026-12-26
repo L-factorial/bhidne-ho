@@ -90,7 +90,7 @@ class SharedPlatform:
         router = APIRouter()
         # Exact method/path contracts, not an entire legacy router or prefix.
         reviewed = (
-            (hatterika.router, {('GET', hatterika.PATH), ('POST', hatterika.PATH), ('POST', hatterika.PATH + '/social')}),
+            (hatterika.router, {('GET', '/hatterika'), ('GET', hatterika.PATH), ('POST', hatterika.PATH), ('POST', hatterika.PATH + '/social')}),
             (push_http.router, push_http.CONTRACTS),
             (block_http.router, block_http.CONTRACTS),
             (moderation_http.router, moderation_http.CONTRACTS),

@@ -22,6 +22,7 @@ export type Table = {
   games: number;
   host: boolean;
   seated: boolean;
+  released?: boolean;
   seated_elsewhere?: boolean;
   remaining_ms?: number;
   finished: boolean;
@@ -37,6 +38,32 @@ export type RoomEvent = TableMessage | TableReaction;
 export type RoomTable = Table & { social?: RoomEvent[]; social_tag?: string };
 export type Change = 'start' | 'join' | 'leave' | 'bot' | 'remove_bot' | 'end';
 export const signed = (n: number) => (n > 0 ? '+' + n : String(n));
+
+export type RoomListing = { room_id: string; name: string; seated: boolean };
+
+export function useReservedTable(session: Session, enabled: boolean) {
+  const [seat, setSeat] = useState<RoomListing>();
+  useEffect(() => {
+    setSeat(undefined);
+    if (!enabled) return;
+    const controller = new AbortController();
+    void request<RoomListing[]>('/hatterika', session, undefined, controller.signal)
+      .then(rows => {
+        if (!controller.signal.aborted) setSeat(rows.find(row => row.seated));
+      })
+      .catch(() => { /* The lobby also refreshes reservations periodically. */ });
+    return () => controller.abort();
+  }, [session.token, enabled]);
+  return seat;
+}
+
+export async function createRoomTable(room: string, session: Session, invitees: string[]) {
+  const path = '/hatterika/' + encodeURIComponent(room);
+  const table = await request<RoomTable>(path, session);
+  if (table.seated && !table.released && !invitees.length) return;
+  const kind = table.seated && !table.released ? 'invite' : 'join';
+  await request(path, session, { kind, version: table.version, invitees });
+}
 
 // Only the open table polls. A read started before a mutation must never
 // replace its result, even if it returns after the mutation completes.

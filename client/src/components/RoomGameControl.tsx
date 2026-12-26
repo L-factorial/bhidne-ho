@@ -1,3 +1,4 @@
+import {createRoomTable} from '../hatterika/table';
 import { RoomExitIcons, TableExitContext } from './TableExitActions';
 import {LivePresentationContext,useLivePresentation} from '../multiplayer/LivePresentationContext';
 import {clearObsoleteTurnError} from '../multiplayer/gameRequestFeedback';
@@ -167,6 +168,24 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   // absence from this list cannot establish that the previous seat was released.
   const generation = useRef(0), pending = useRef(false);
   const alive = useRef(true);
+  async function createHatterika() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await createRoomTable(roomId, {user_id:userId, token}, selectedInvitees.map(p => p.user_id));
+      if (alive.current) {
+        setSelectedInvitees([]);
+        departure.afterDismiss(onOpenHatterika);
+      }
+    } catch (failure) {
+      if (alive.current) setError(playerError(failure, ui('rooms.create_failed')));
+    } finally {
+      pending.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   const requests = useRef(new Set<AbortController>());
   const canSend = useRef(false);
   canSend.current = sessionActive && synced && !commandClient.pending;
@@ -569,7 +588,7 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
           {!!error && <Text activity accessibilityRole="alert" style={styles.modalError}>{uiLabel(error, 'feedback')}</Text>}
           {!synced && <Text activity accessibilityLiveRegion="polite" style={styles.note}>{sessionActive ? ui("common.waiting_for_the_table_service_your_form_will_stay_open_while_it_retries") : ui("feedback.sign_in_again_before_creating_a_table")}</Text>}
           {refreshError && sessionActive && <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.retry_table_service")} onPress={() => setActionTick(value => value + 1)} style={styles.choice}><Text style={styles.text}>{ui("rooms.retry_table_service")}</Text></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.create_this_table')} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => hatterika ? departure.afterDismiss(onOpenHatterika) : void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui('rooms.create_table')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.create_this_table')} disabled={busy || creationPending || unselectedInviteQuery || !creationEnabled} accessibilityState={{ disabled: busy || creationPending || unselectedInviteQuery || !creationEnabled }} onPress={() => hatterika ? void createHatterika() : void act(false)} style={[styles.button, {minHeight:52,borderWidth:1,borderColor:colors.onPrimary}, (busy || !creationEnabled) && { opacity: visualStates.disabledOpacity }]}><Text style={styles.buttonText}>{ui('rooms.create_table')}</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.choice}><Text style={styles.text}>{ui("common.back_to_room")}</Text></Pressable>
         </FormFooter>
       </View></KeyboardFrame></GameModalContent>}

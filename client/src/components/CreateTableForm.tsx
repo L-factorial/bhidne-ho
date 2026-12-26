@@ -19,12 +19,6 @@ export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbr
  const [choicesWidth,setChoicesWidth]=useState(0);
  const stacked=choicesWidth < 480 * fontScale;
  const hatterika=game==='hatterika';
- const [query,setQuery]=useState('');
- const [suggestionRowHeight,setSuggestionRowHeight]=useState(44);
- useLayoutEffect(()=>{onUnselectedInviteQueryChange?.(!hatterika && !!query.trim());return()=>onUnselectedInviteQueryChange?.(false);},[query,hatterika,onUnselectedInviteQueryChange]);
- const suggestions=useInviteSuggestions(session,hatterika ? '' : query,invitees,busy);
- const suggestionsOpen = !hatterika && suggestions.players.length > 0;
- useEffect(()=>{onInviteSuggestionsExpandedChange?.(suggestionsOpen);return ()=>onInviteSuggestionsExpandedChange?.(false);},[suggestionsOpen,onInviteSuggestionsExpandedChange]);
  const text={color:c.text,fontFamily:fonts.body},input={color:c.text,borderWidth:1,borderColor:c.border,borderRadius: radii.medium,padding:12,minHeight:48};
  return <View style={{gap:14}}>
       <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.choose_game_type')}</Text>
@@ -39,13 +33,28 @@ export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbr
         onExpandedChange={hatterika ? undefined : onCardThemeExpandedChange}/>
       {roomSelector}
       {hatterika && <Text style={{...text,color:c.textMuted}}>{ui('hatterika.seats')}</Text>}
-      {!hatterika && <>
+      <InvitePicker {...{session,invitees,setInvitees,busy,hatterika,onUnselectedInviteQueryChange,onInviteSuggestionsExpandedChange}}/>
+      {!hatterika && <Text style={{...text,color:c.textMuted}}>{ui('rooms.notify_room_help')}</Text>}
+</View>;
+}
+
+export function InvitePicker({session,invitees,setInvitees,busy,hatterika,onUnselectedInviteQueryChange,onInviteSuggestionsExpandedChange}:
+  Pick<Parameters<typeof CreateTableForm>[0],'session'|'invitees'|'setInvitees'|'busy'|'onUnselectedInviteQueryChange'|'onInviteSuggestionsExpandedChange'> & {hatterika:boolean}){
+ const {colors:c}=useTheme();
+ const [query,setQuery]=useState('');
+ const [suggestionRowHeight,setSuggestionRowHeight]=useState(44);
+ useLayoutEffect(()=>{onUnselectedInviteQueryChange?.(!!query.trim());return()=>onUnselectedInviteQueryChange?.(false);},[query,onUnselectedInviteQueryChange]);
+ const suggestions=useInviteSuggestions(session,query,invitees,busy);
+ const suggestionsOpen = suggestions.players.length > 0;
+ useEffect(()=>{onInviteSuggestionsExpandedChange?.(!hatterika && suggestionsOpen);return ()=>onInviteSuggestionsExpandedChange?.(false);},[hatterika,suggestionsOpen,onInviteSuggestionsExpandedChange]);
+ const text={color:c.text,fontFamily:fonts.body},input={color:c.text,borderWidth:1,borderColor:c.border,borderRadius: radii.medium,padding:12,minHeight:48};
+ return <>
       <Text style={{...text,fontFamily:fonts.medium}}>{ui('rooms.invite_people_optional')}</Text>
       <View style={{gap:4,zIndex:suggestionsOpen?100:0}}>
         {!!query.trim()&&<Text style={{...text,color:c.accent}}>{ui('rooms.select_or_clear_invite_search')}</Text>}
         <View testID="invite-search-anchor" style={{position:'relative'}}>
         <FormInput accessibilityLabel={ui('rooms.find_player_to_invite')} placeholder={ui('rooms.username_or_user_id')} placeholderTextColor={c.textMuted} autoCapitalize="none" autoCorrect={false} value={query} onChangeText={setQuery} maxLength={64} editable={!busy} style={input}/>
-        {suggestionsOpen&&<View testID="invite-player-suggestions" style={{position:'absolute',top:'100%',marginTop:4,left:0,right:0,zIndex:100,elevation:24,borderWidth:1,borderColor:c.borderSubtle,borderRadius:12,overflow:'hidden',backgroundColor:c.surfaceRaised,shadowColor:'#000',shadowOpacity:0.18,shadowRadius:8,shadowOffset:{width:0,height:3}}}>
+        {suggestionsOpen&&<View testID="invite-player-suggestions" style={{...(!hatterika && {position:'absolute' as const,top:'100%' as const}),marginTop:4,left:0,right:0,zIndex:100,elevation:24,borderWidth:1,borderColor:c.borderSubtle,borderRadius:12,overflow:'hidden',backgroundColor:c.surfaceRaised,shadowColor:'#000',shadowOpacity:0.18,shadowRadius:8,shadowOffset:{width:0,height:3}}}>
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="always" style={{maxHeight:suggestionRowHeight*4}}>
           {suggestions.players.map((player,index)=><Pressable key={player.user_id} onLayout={index===0?e=>setSuggestionRowHeight(Math.ceil(e.nativeEvent.layout.height)):undefined} accessibilityRole="button" accessibilityLabel={ui('rooms.invite_player',{player:player.display_name||player.username||player.user_id})} disabled={busy||invitees.length>=20} accessibilityState={{disabled:busy||invitees.length>=20}} onPress={()=>{
             setInvitees(current=>current.length>=20||current.some(item=>item.user_id===player.user_id)?current:[...current,player]);setQuery('');
@@ -67,7 +76,5 @@ export function CreateTableForm({session,game,setGame,callbreakPlayers,setCallbr
         </View>)}
         </View>
       </View>}
-      <Text style={{...text,color:c.textMuted}}>{ui('rooms.notify_room_help')}</Text>
-      </>}
-</View>;
+ </>;
 }

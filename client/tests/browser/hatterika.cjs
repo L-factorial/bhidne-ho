@@ -28,7 +28,6 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
       await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/hatterika-' + name + '.png' });
     };
     await openRoomHatterika(page);
-    await click('Join table');
     const clock = page.getByTestId('hatterika-clock');
     await clock.waitFor();
     assert.match(await clock.innerText(), /30:00|29:5[0-9]/);
@@ -147,7 +146,6 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
     );
     await peer.goto(site + '/index.html');
     await openRoomHatterika(peer);
-    await peer.getByText('Join table', { exact: true }).click();
     await page.getByText('Ravi', { exact: true }).last().waitFor();
     // The disposable memory server has no account moderation database.
     for (const screen of [page, peer])

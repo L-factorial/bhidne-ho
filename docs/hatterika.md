@@ -2,7 +2,7 @@
 
 Hatterika! is the same game known in English as **What the Heck!** Open **Basic Game Rules** in the table menu during room play, bot practice or public play.
 
-In Friends & Family, choose **Create game table**, select **Hatterika!** and choose a room. From inside a room, use **Create game** and select **Hatterika!**. Choose **Open table** to join or return to that room’s single Hatterika table. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat so you can return. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. Each round has one 60-second bid clock. At zero the server picks a random unused card for each player who has not bid. Locked bids stay unchanged. The next clock starts when the server resolves the round, including the time spent showing the previous result.
+In Friends & Family, choose **Create game table**, select **Hatterika!** and choose a room. From inside a room, use **Create game** and select **Hatterika!**. Select players in the optional invitation field, then choose **Create game** to take a seat or return to that room’s single Hatterika table. Before play starts, seated players can use **Invite people** while seats are available. Invitations appear in **Friends & Family → Play**. Open the invitation and choose **Join table**. Tap another human player’s avatar to send or accept a friend request. The first player hosts and can fill spare seats with bots. Start with two to five seats. Back keeps your seat. Choose **Return to table** in the room or under **Friends & Family → Play** to resume. Use **Leave table** in the game menu to release it. A player leaving during a game cancels that unfinished game for everyone. Each round has one 60-second bid clock. At zero the server picks a random unused card for each player who has not bid. Locked bids stay unchanged. The next clock starts when the server resolves the round, including the time spent showing the previous result.
 
 Before the game starts and between games, 30 minutes of inactivity releases all seat reservations. The roster and completed scores remain available for a rematch. Accepted table changes restart the idle clock. Reading the table, chat and pokes do not extend either clock. The countdown turns red in the last 30 seconds.
 
@@ -15,6 +15,8 @@ The sign of the combined value determines which unique bid receives it. Positive
 ## Scores and storage
 
 Game summary shows completed rounds and current scores. Table summary shows each seated player's cumulative score before the latest completed game, points from that game, and the new total. Scores follow the seat through rematches. Leaving releases that seat's scores. The last human leaving clears the table. Room games have no configuration, ledger, settlement, or rating changes.
+
+Authenticated `GET /hatterika` lists only the caller’s reserved seats and available invitations. Invitations are stored with the room table and expire on start, idle timeout or the inviter’s departure. They do not reserve seats or grant private room membership.
 
 One table per room uses authenticated GET and POST requests at `/hatterika/{room_id}`. The open client polls every 1.2 seconds. Table changes require the observed version. Bids use the match ID and round number so simultaneous players can submit without a version conflict. Only the requesting player's hand and current bid are returned. Bots choose randomly from their own remaining cards before human submissions.
 

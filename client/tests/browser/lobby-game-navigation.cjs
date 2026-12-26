@@ -1,7 +1,6 @@
 // Disposable guest-enabled local API and Expo export. Public results are fixtures.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
-const { openRoomHatterika } = require('./helpers/open-room-hatterika.cjs');
 const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8117';
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -34,12 +33,11 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8117';
     const themeName = await option.getAttribute('aria-label');
     await option.click();
     assert.ok((await theme.innerText()).includes(themeName));
-    assert.equal(await sheet.getByTestId('invite-search-anchor').count(), 0);
+    assert.equal(await sheet.getByTestId('invite-search-anchor').count(), 1);
     await sheet.getByRole('button', { name: 'Create game', exact: true }).click();
-    await page.getByText('Join table', { exact: true }).last().click();
     await page.getByText('Add bot', { exact: true }).last().waitFor();
     await page.getByRole('button', { name: 'Back to lobby', exact: true }).last().click();
-    await openRoomHatterika(page);
+    await page.getByRole('button', { name: /Return to table · Hatterika/ }).click();
     await page.getByText('Add bot', { exact: true }).last().waitFor();
 
     for (const game of ['callbreak', 'marriage']) {

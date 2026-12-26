@@ -29,7 +29,13 @@ class Social(BaseModel):
     event: Annotated[Chat | Reaction, Field(discriminator='kind')]
 
 
+class Invitation(BaseModel):
+    sender: str
+    issued: float
+
+
 class RoomTable(Table):
+    invites: dict[str, Invitation] = Field(default_factory=dict)
     events: list[dict] = Field(default_factory=list)
 
     deadline: float | None = None
@@ -57,6 +63,7 @@ class RoomTable(Table):
             self._reveal()
             self.version = uuid4().hex
         else:
+            self.invites.clear()
             # Same as End: keep completed totals for a possible rematch.
             self._reset()
             for seat in self.seats:
@@ -69,13 +76,51 @@ class RoomTable(Table):
         self.events.clear()
         self.deadline = None
 
+    def remove(self, user):
+        super().remove(user)
+        self.invites = {k: v for k, v in self.invites.items() if v.sender != user}
+
+    async def _invite(self, room, user, invitees, conn, now):
+        if self.deck or len(self.seats) >= 5:
+            raise ValueError('No seat available.')
+        targets = sorted(set(invitees) - {p.user for p in self.seats})
+        if len(set(self.invites) | set(targets)) > 20:
+            raise ValueError('Too many invitations.')
+        if conn is not None:
+            from app.durable_games.invitations import eligibility, reserve_rate
+            for item in await eligibility(conn, room, user, targets):
+                if not item['eligible']:
+                    raise HTTPException(403, item['reason'])
+            reason = await reserve_rate(conn, user, len(targets))
+            if reason:
+                raise HTTPException(403, reason)
+        for target in targets:
+            self.invites[target] = Invitation(sender=user, issued=now)
+
     async def apply(self, room, user, action, conn=None, *, now=None):
         now = time() if now is None else now
         if action and self.deadline is not None and now >= self.deadline:
             raise ValueError('Table changed. Please try again.')
         if not isinstance(action, Social):
             if action:
-                self.act(user, action)
+                if action.kind == 'join' and self.seat(user) and self.seat(user).released:
+                    if self.version != action.version:
+                        raise ValueError('Table changed. Please try again.')
+                    self.seat(user).released = False
+                    self.version = uuid4().hex
+                elif action.kind == 'invite':
+                    if not self.seat(user) or self.seat(user).released or action.version != self.version:
+                        raise ValueError('Join this table to invite players.')
+                else:
+                    self.act(user, action)
+                if action.kind == 'join':
+                    self.invites.pop(user, None)
+                if action.kind in ('join', 'invite') and action.invitees:
+                    await self._invite(room, user, action.invitees, conn, now)
+                if action.kind == 'invite':
+                    return
+                if action.kind == 'start':
+                    self.invites.clear()
                 # End keeps the roster and scores for a possible rematch, but
                 # no longer holds seats. Starting again must reacquire them.
                 if action.kind in ('end', 'start'):
@@ -122,6 +167,8 @@ class RoomTable(Table):
 
     def project(self, user, blocked=()):
         view = self.view(user)
+        if self.seat(user) and self.seat(user).released:
+            view['released'] = True
         if view['finished'] and view['seated'] and self.ledger_amounts is not None:
             view['ledger_amount'] = self.ledger_amounts.get(user, 0)
         if self.match and view['seated']:

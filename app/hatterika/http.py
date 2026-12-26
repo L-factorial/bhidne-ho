@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.user import UserIdentity
+from app.players.service import PlayerNotFound
 from app.players.store import internal_id
 from app.transport.http import current_user
 from app.ledger import InMemoryLedgerStore, PostgresLedgerStore
@@ -24,8 +25,9 @@ router = APIRouter()
 
 class Change(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    kind: Literal['join', 'leave', 'start', 'bot', 'remove_bot', 'end']
+    kind: Literal['join', 'invite', 'leave', 'start', 'bot', 'remove_bot', 'end']
     version: str = Field(max_length=32)
+    invitees: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=20)
 
 
 class Bid(BaseModel):
@@ -154,6 +156,15 @@ class Tables:
                 raise HTTPException(409, {'code': code, 'detail': 'A player is already seated at another table.'})
 
     async def access(self, app, room, user, action):
+        if isinstance(action, Change) and action.invitees:
+            if action.kind not in ('join', 'invite') or user in action.invitees:
+                raise HTTPException(400, 'Invalid invitation.')
+            try:
+                profiles = await app.players.store.get_players(action.invitees)
+            except PlayerNotFound:
+                profiles = []
+            if set(action.invitees) != {p['user_id'] for p in profiles}:
+                raise HTTPException(404, 'Invitation recipient not found.')
         if self.host and isinstance(action, Change) and action.kind in ('join', 'start'):
             async with self.host._catalog_lock:
                 return await self._access(app, room, user, action)
@@ -172,7 +183,7 @@ class Tables:
                 if table.seats:
                     table = await self._memory_tick(room, table, time())
                 previous_games = table.games
-                if isinstance(action, Bid) and len(table.deck) == 1:
+                if (isinstance(action, Bid) and len(table.deck) == 1) or isinstance(action, Change):
                     table = table.model_copy(deep=True)
                 await self._check_seats(room, user, table, action)
                 await table.apply(room, user, action)
@@ -265,6 +276,46 @@ async def social(room_id: str, body: Social, request: Request, response: Respons
                  user: UserIdentity = Depends(current_user)):
     view = await project(request, response, room_id, user, body)
     return view['social'][-1]
+
+
+@router.get('/hatterika')
+async def my_tables(request: Request, response: Response, user: UserIdentity = Depends(current_user)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    app = request.app.state
+    tables = app.hatterika
+    viewer = user.user_id
+    result = []
+    if tables.pool:
+        async with tables.pool.connection() as conn:
+            rows = await (await conn.execute('''
+                SELECT r.id, r.name, h.state, m.user_id IS NOT NULL
+                FROM hatterika_tables h JOIN rooms r ON r.id=h.room_id
+                LEFT JOIN room_memberships m ON m.room_id=r.id AND m.user_id=%s
+                WHERE (m.user_id IS NOT NULL AND h.state->'seats' @> %s)
+                   OR (h.state->'invites' ? %s
+                       AND (r.visibility='public' OR m.user_id IS NOT NULL)
+                       AND NOT EXISTS (SELECT FROM jsonb_array_elements(h.state->'seats') p
+                           WHERE CASE WHEN (p->>'bot')::boolean THEN false
+                               ELSE NOT social_contact_allowed(%s,substring(p->>'user' from 6)::uuid,
+                                   to_timestamp((h.state->'invites'->%s::text->>'issued')::float8)) END))
+            ''', (internal_id(viewer), Jsonb([{'user': viewer}]), viewer, internal_id(viewer), viewer))).fetchall()
+            candidates = [(room, name, RoomTable.model_validate(state), member)
+                          for room, name, state, member in rows]
+    else:
+        candidates = []
+        async with tables.lock:
+            for room, table in tables.memory.items():
+                if not table.seat(viewer) and viewer not in table.invites:
+                    continue
+                info = await app.rooms.room(room)
+                if info:
+                    candidates.append((room, info['name'], table, viewer in await app.rooms.members(room)))
+    for room, name, table, member in candidates:
+        seat = table.seat(viewer)
+        seated = bool(member and seat and not seat.released)
+        if seated or (viewer in table.invites and len(table.seats) < 5 and not table.deck):
+            result.append(dict(room_id=room, name=name, seated=seated))
+    return sorted(result, key=lambda item: not item['seated'])
 
 
 @router.get(PATH)
