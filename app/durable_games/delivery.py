@@ -127,6 +127,7 @@ class OutboxPublisher:
             async with asyncio.timeout(self.timeout):
                 claims = await self.store.claim(limit=self.workers, lease_seconds=self.lease_seconds)
             await asyncio.gather(*(self._publish(claim) for claim in claims))
+            return len(claims)
 
     async def start(self):
         if self._task is not None or self._closed:
@@ -135,11 +136,16 @@ class OutboxPublisher:
 
     async def _run(self):
         while not self._closed:
+            failures = self.failures
             try:
-                await self.sweep_once()
+                count = await self.sweep_once()
             except Exception:
                 self.failures += 1
-            await asyncio.sleep(self.interval)
+                count = 0
+            # A full batch can leave other players' updates queued behind it.
+            # Yield between batches, retaining the idle and failure backoff.
+            busy = count == self.workers and self.failures == failures
+            await asyncio.sleep(0 if busy else self.interval)
 
     async def stop(self):
         self._closed = True

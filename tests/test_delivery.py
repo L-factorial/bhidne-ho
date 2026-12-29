@@ -129,6 +129,26 @@ class Presence:
         return PresenceObservation(self.status, tuple(ConnectionPresence('gateway', str(i), 'user') for i in range(2)))
 
 
+async def test_publisher_drains_full_batches_before_idle_poll(database):
+    store, lane = await events(database)
+    delivered = asyncio.Event()
+    sequences = []
+
+    async def send(destination, notice):
+        sequences.append(notice.sequence)
+        if len(sequences) == 3:
+            delivered.set()
+        return True
+
+    publisher = OutboxPublisher(store, Presence(), send, workers=1, interval=60)
+    await publisher.start()
+    try:
+        await asyncio.wait_for(delivered.wait(), timeout=5)
+        assert sorted(sequences) == [1, 2, 3]
+    finally:
+        await publisher.stop()
+
+
 async def test_publisher_signals_ids_once_per_server_and_retries_unknown_presence(database):
     pool, _, _, users = database
     store, lane = await events(database)
