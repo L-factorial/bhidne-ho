@@ -296,3 +296,26 @@ async def test_cancelled_stop_joins_an_outstanding_manual_sweep(database, monkey
         await asyncio.gather(*(t for t in (scan, stop) if t is not None), return_exceptions=True)
         await scanner.stop()
         await runtime.stop()
+
+
+async def test_pending_hint_wakes_idle_discovery_without_waiting_for_next_page(database):
+    pool, _, _, users = database
+    runtime = await runtime_for(database)
+    scanner = RoomPlacementDiscovery(RoomOwnerCoordinator(runtime), interval=60, batch_size=1)
+    try:
+        await expire(pool)
+        await scanner.start()
+        async def scanned():
+            return scanner.cursor != ''
+        await until(scanned)
+        inbox, lane, body = await enqueue(pool, users)
+        scanner.notify_pending('room')
+        scanner.notify_pending('room')
+        scanner.notify_pending('overflow')
+        assert scanner._hints.qsize() == 1
+        assert (await outcome(inbox, lane, users[0], body))['status'] == 'accepted'
+        assert runtime.admitted_fence('room').epoch == 2
+        assert scanner.cursor == 'room'
+    finally:
+        await scanner.stop()
+        await runtime.stop()

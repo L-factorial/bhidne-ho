@@ -77,8 +77,11 @@ function resultFor(request: CommandEnvelope, value: unknown, previous: DurableRe
 }
 
 export type CommandCheckpoint = { request: CommandEnvelope; receipt: DurableReceipt | null };
+// Only a failed read before any write can safely retry in the same session.
+export class JournalReadUnavailable extends Error {}
 export type CommandPersistence = {
   load(): CommandCheckpoint | null;
+  refuseSubmission?(request:CommandEnvelope):boolean;
   save(value: CommandCheckpoint): void;
   check(): void;
 };
@@ -98,6 +101,7 @@ export function validateCommandCheckpoint(value: unknown): CommandCheckpoint {
 // One unresolved intention per instance. Retain it across socket reconnects and
 // table switches; bind its lifetime/transport to one authenticated user session.
 export class DurableCommandClient {
+  private firstSubmission = false;
   private envelope: CommandEnvelope | null = null;
   private result: DurableReceipt | null = null;
   private delivered: {lane:string;outcome:CommandOutcome} | null = null;
@@ -151,7 +155,10 @@ export class DurableCommandClient {
   }
   private persist(request: CommandEnvelope, result: DurableReceipt | null) {
     try { this.persistence?.save({ request, receipt: result }); }
-    catch (error) { this.storageFailed = true; throw error; }
+    catch (error) {
+      if (!(error instanceof JournalReadUnavailable)) this.storageFailed = true;
+      throw error;
+    }
   }
 
   begin(target: CommandTarget, body: Omit<CommandBody, 'command_id'>, capturedId?: string): boolean {
@@ -165,6 +172,7 @@ export class DurableCommandClient {
     const envelope = copy({ target, body: { ...body, command_id } });
     this.persist(envelope, null);
     this.envelope = envelope;
+    this.firstSubmission = true;
     this.result = null; this.delivered = null;
     this.notify();
     return true;
@@ -192,9 +200,21 @@ export class DurableCommandClient {
       // Once known, only status lookup is needed. Errors never imply rejection.
       const work = Promise.resolve().then(() => {
         if (controller.signal.aborted) throw new Error('Command reconciliation aborted.');
-        return this.result && 'status_reference' in this.result
-          ? this.transport.status(copy(this.result.status_reference), controller.signal)
-          : this.transport.submit(copy(this.envelope!), controller.signal);
+        if(this.result && 'status_reference' in this.result)
+          return this.transport.status(copy(this.result.status_reference),controller.signal);
+        const first=this.firstSubmission;
+        this.firstSubmission=false;
+        return this.transport.submit(copy(this.envelope!),controller.signal).catch(error=>{
+          // A later refusal cannot disprove an earlier commit. Never clear a
+          // restored request, a timed-out submission or a status lookup here.
+          if(first && !controller.signal.aborted && !this.closed && !this.delivered && !this.result
+              && [400,403,404,413,422].includes(error?.status)
+              && this.persistence?.refuseSubmission?.(this.envelope!)){
+            this.envelope=null;
+            this.notify();
+          }
+          throw error;
+        });
       });
       const value = await Promise.race([work, canceled]);
       if (controller.signal.aborted || this.closed) throw new Error('Command reconciliation aborted.');

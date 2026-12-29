@@ -105,8 +105,10 @@ class GameLaneExecutor:
             if member is None:
                 detail = 'You are no longer a member of this room.'
         current = data['host']['durable_game_id']
-        game_row = await (await claim.connection.execute('SELECT status FROM games WHERE id=%s',
-                                                         (claim.target.game_id,))).fetchone()
+        game_row = await (await claim.connection.execute('''SELECT g.status,extract(epoch FROM i.created_at)::float8
+            FROM games g CROSS JOIN command_inbox i
+            WHERE g.id=%s AND i.lane_id=%s AND i.sequence=%s''',
+            (claim.target.game_id, claim.entry.lane_id, claim.entry.sequence))).fetchone()
         if (current is None or UUID(current) != claim.target.game_id or data['match_id'] != request.match_id or
                 data['host']['ended'] or game_row is None or game_row[0] != 'active'):
             detail = 'This game is no longer active. Refresh its state.'
@@ -129,6 +131,13 @@ class GameLaneExecutor:
                 if actor not in game.table.seats(game):
                     raise CommandAccessError(403, 'You no longer hold a seat in this game.')
                 validate_concurrency(target, actor, request)
+                # The table timer and the player's command run on separate lanes.
+                # Use server admission time, even if the executor was delayed.
+                # A surrender still releases the seat and never renews play.
+                if request.command != 'FOLD_AND_LEAVE' and any(
+                        turn['user_id'] == actor and game_row[1] >= turn['deadline']
+                        for turn in game.session.get('turns', {}).values()):
+                    raise GameCommandRejected('TURN_EXPIRED', 'Turn expired. Refresh the table.')
                 if request.command == 'NEXT_DEAL':
                     events = next_deal(host, game, actor, request)
                 else:

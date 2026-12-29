@@ -1,7 +1,8 @@
 import type { TableSummary, TableEntry } from './tableNavigation';
 import {ui} from '../i18n/copy.ts';
-export type PlayTable = TableSummary & {table_id?:string;room_id:string;room_name:string;created_at?:number;invitation_id?:string};
-export type PlayInvitation = {id:string;room_id:string;room_name:string;match_id:string;table_name:string;game_type:PlayTable['game_type'];created_at:number;seated:number;capacity:number;seat_available:boolean;phase?:PlayTable['phase'];can_queue?:boolean};
+export type JoinView={room_id:string;table_id:string;match_id:string;table_revision:number;invitation_id?:string};
+export type PlayTable = TableSummary & {table_id?:string;table_revision?:number;room_id:string;room_name:string;created_at?:number;invitation_id?:string};
+export type PlayInvitation = {id:string;table_id?:string;table_revision?:number;room_id:string;room_name:string;match_id:string;table_name:string;game_type:PlayTable['game_type'];created_at:number;seated:number;capacity:number;seat_available:boolean;phase?:PlayTable['phase'];can_queue?:boolean};
 
 export function playEntry(table:PlayTable):TableEntry {
   if(table.current_user?.is_seated)return 'watch';
@@ -27,7 +28,8 @@ export function playFeed(tables:PlayTable[], invitations:PlayInvitation[]):PlayT
       players:invitation.seated,capacity:invitation.capacity,
       phase:invitation.phase,
       current_user:{can_join:invitation.seat_available,can_queue:invitation.can_queue??true} as PlayTable['current_user'],
-    }),created_at:Math.max(previous?.created_at??0,invitation.created_at),invitation_id:invitation.id});
+    }),...(invitation.table_id && invitation.table_revision!==undefined
+      ? {table_id:invitation.table_id,table_revision:invitation.table_revision} : {}),created_at:Math.max(previous?.created_at??0,invitation.created_at),invitation_id:invitation.id});
   }
   return [...result.values()].sort((a,b)=>(b.created_at??0)-(a.created_at??0)||key(a).localeCompare(key(b)));
 }

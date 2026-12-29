@@ -1,3 +1,4 @@
+import {acknowledgeNotificationIds} from '../multiplayer/useNotificationAction';
 import {HatterikaResume, HatterikaRoom} from './HatterikaRoom';
 import {PublicPlay} from '../components/PublicPlay';
 import {Practice} from '../practice/Practice';
@@ -107,7 +108,8 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   const [roomPanel, setRoomPanel] = useState<'chat' | 'members' | 'more' | 'ledger' | null>(null);
   const [form, setForm] = useState<'create' | 'join'>("create");
   const [linkedMatch, setLinkedMatch] = useState<string>();
-  const [linkedEntry, setLinkedEntry] = useState<{ matchId: string; action: TableEntry }>();
+  const [linkedEntry, setLinkedEntry] = useState<{ matchId: string; action: TableEntry;
+    joinView?:import('../multiplayer/playFeed').JoinView; initialView?:import('./LiveGameTable').RoomSnapshot }>();
   const [accountFormOpen, setAccountFormOpen] = useState(false);
   const [rulesAccepted,setRulesAccepted] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -133,6 +135,17 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   }
   const { session, rooms, room, game, setGame, expired } = shared;
   useEffect(()=>{if(!session||expired)setSignupAvatar(false);},[session?.token,expired]);
+  const acknowledgedPush=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    if(!session || expired || !invitation?.sourceNotificationId || invitation.recipientId!==session.user_id
+        || (process.env.EXPO_PUBLIC_RUNTIME_MODE==='distributed-original' && !shared.runtime))return;
+    const id=invitation.sourceNotificationId;
+    if(acknowledgedPush.current===id)return;
+    acknowledgedPush.current=id;
+    void acknowledgeNotificationIds(session,[id]).catch(()=>{
+      if(acknowledgedPush.current===id)acknowledgedPush.current=undefined;
+    });
+  },[session?.token,expired,shared.runtime,invitation]);
   const previousAccount=useRef(session?.user_id);
   useEffect(()=>{
     if(previousAccount.current!==session?.user_id){setChatPlayer(undefined);setChatRequestId(undefined);setFriendNotification(undefined);setNotificationChat(undefined);setNotificationNavigationId(undefined);setLobbyTab('home');previousAccount.current=session?.user_id;}
@@ -261,17 +274,41 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
   function enterRoom(target: Room, targetGame?: 'callbreak' | 'marriage' | 'flush' | 'hatterika') {
     setPublicRoomsOpen(false); setRoomToolsOpen(false); shared.enterRoom(target, targetGame); setError('');
   }
+  const entryVersion=useRef(0);
+  function returnFromTransfer(){
+    entryVersion.current++;
+    roomOperationPending.current=false;
+    setBusy(false);setTransferring(false);
+    setLinkedEntry(undefined);setLinkedMatch(undefined);
+    setNotificationChat(undefined);setNotificationNavigationId(undefined);
+    shared.exitRoom();
+  }
   async function enterActiveTable(table: ActiveTable, action: TableEntry) {
     if (!session || busy || roomOperationPending.current) return;
     const target = rooms.find(item => item.room_id === table.room_id)??{room_id:table.room_id,name:table.room_name,members:[]};
+    const version=++entryVersion.current;
     roomOperationPending.current = true; setBusy(true); setTransferring(true); setError('');
     try {
-      if(table.invitation_id&&!table.current_user?.is_seated)await request(`/test-games/invitations/${encodeURIComponent(table.invitation_id)}/accept`,session,{});
-      if(!isCurrentSession(apiUrl,session))return;
-      setLinkedEntry({ matchId: table.match_id, action }); setLinkedMatch(table.match_id);
-      if(!await shared.joinRoom(target, table.game_type))setTransferring(false);
-    }catch(failure){setTransferring(false);setError(playerError(failure));}
-    finally { roomOperationPending.current = false; setBusy(false); }
+      const joinView=shared.runtime && table.table_id && table.table_revision!==undefined
+        ? {room_id:table.room_id,table_id:table.table_id,match_id:table.match_id,table_revision:table.table_revision,invitation_id:table.invitation_id}
+        : undefined;
+      const accepting=!!table.invitation_id&&!table.current_user?.is_seated;
+      if(accepting && table.invitation_id)await request(`/test-games/invitations/${encodeURIComponent(table.invitation_id)}/accept`,session,joinView?{joinView}:{});
+      if(version!==entryVersion.current || !isCurrentSession(apiUrl,session))return;
+      setLinkedEntry({ matchId: table.match_id, action, joinView }); setLinkedMatch(table.match_id);
+      // Distributed invitation acceptance commits room membership. Existing
+      // members can also open the room directly. Table reads still check access.
+      const member=accepting || table.current_user?.is_seated || shared.memberships.some(row=>row.room_id===table.room_id);
+      const entered=shared.runtime && !shared.runtime.roomCommandId && member
+        ? shared.enterRoom(target,table.game_type)
+        : await shared.joinRoom(target,table.game_type);
+      if(version!==entryVersion.current)return;
+      if(!entered){setTransferring(false);setLinkedEntry(current=>current?.matchId===table.match_id?undefined:current);setLinkedMatch(current=>current===table.match_id?undefined:current);}
+    }catch(failure){
+      if(version===entryVersion.current){setTransferring(false);setError(playerError(failure));}
+    }finally {
+      if(version===entryVersion.current){roomOperationPending.current=false;setBusy(false);}
+    }
   }
   function signOut() { void shared.signOut(); onExit(); }
   const roomFormVisible=useRef(roomToolsOpen);roomFormVisible.current=roomToolsOpen;
@@ -368,7 +405,8 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
       </Pressable>;
     });
   return <HeaderHomeContext.Provider value={()=>{setLinkedMatch(undefined);dismissInvitation?.();if(session&&!expired){shared.exitRoom();setLobbyTab('home');}else onExit();}}><PushProvider session={expired ? null : session} viewedMatch={viewedMatch}>{session&&!expired&&current&&room&&!viewedMatch&&<NotificationActionView session={session} action={{kind:'room',roomId:room.room_id}}/>}<HeaderProfileContext.Provider value={session && !expired ? close => <ProfileScreen session={session} personal={personal} onBack={close} onSignOut={signOut} /> : null}><KeyboardFrame><ThemeBackdrop /><FormScrollView accessibilityElementsHidden={transferring} importantForAccessibility={transferring?"no-hide-descendants":"auto"} aria-hidden={transferring} pointerEvents={transferring?"none":"auto"} keyboardShouldPersistTaps="handled" style={styles.page} contentContainerStyle={[styles.container, (room || modePicker) && { flexGrow: 1 }, {
-    paddingTop: Math.max(insets.top, 16), paddingBottom: (room ? Math.max(insets.bottom, 28) + 64 : 24),
+    paddingTop: Math.max(insets.top, 16), paddingBottom: (room ? Math.max(insets.bottom, 28) + 64 : Math.max(24,insets.bottom)),
+    paddingLeft:Math.max(16,insets.left),paddingRight:Math.max(16,insets.right),
   }]}>
     <View style={[styles.content, modePicker && {flexGrow: 1}, !session && {maxWidth: 460}, room && { flexGrow: 1, maxWidth: 760 }]}>
       {session && !expired && <SignupVerification key={session.token} session={session} />}
@@ -425,7 +463,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
         {!roomTablesLoading && !gameOpen && roomPanel === null && chat.navigation}
         <View style={[styles.columns, { flex: 1 }]}>
           <View style={styles.mainColumn}>
-            <GameRoomNameContext.Provider value={current?.name||room.name}>{session && <RoomGameControl onOpenHatterika={()=>setHatterikaRoom(room)} requestedNavigationId={notificationNavigationId} requestedChat={notificationChat} onOpenLedger={target=>{setLedgerTarget(target);setLinkedMatch(undefined);setLinkedEntry(undefined);setRoomPanel("ledger");}} onLoadingChange={setRoomTablesLoading} onReturnToTable={table=>void enterActiveTable(table,'watch')} runtime={shared.runtime} socialChannel={shared.socialChannel} onOpenChange={setGameOpen} onViewChange={setViewedMatch} requestedMatchId={linkedMatch} requestedEntry={linkedEntry && linkedEntry.matchId === linkedMatch ? linkedEntry.action : undefined} personal={personal} key={room.room_id} roomId={room.room_id} apiUrl={apiUrl} token={session.token} userId={session.user_id} pokes={shared.pokes} connected={shared.status === 'connected' && !expired} members={current?.connected_members || []} roomMembers={roomMembers} connectionMessage={expired ? shared.error : undefined}
+            <GameRoomNameContext.Provider value={current?.name||room.name}>{session && <RoomGameControl initialView={linkedEntry?.initialView} joinView={linkedEntry?.joinView} onOpenHatterika={()=>setHatterikaRoom(room)} requestedNavigationId={notificationNavigationId} requestedChat={notificationChat} onOpenLedger={target=>{setLedgerTarget(target);setLinkedMatch(undefined);setLinkedEntry(undefined);setRoomPanel("ledger");}} onLoadingChange={setRoomTablesLoading} onReturnToTable={table=>void enterActiveTable(table,'watch')} runtime={shared.runtime} socialChannel={shared.socialChannel} onOpenChange={setGameOpen} onViewChange={setViewedMatch} requestedMatchId={linkedMatch} requestedEntry={linkedEntry && linkedEntry.matchId === linkedMatch ? linkedEntry.action : undefined} personal={personal} key={room.room_id} roomId={room.room_id} apiUrl={apiUrl} token={session.token} userId={session.user_id} pokes={shared.pokes} connected={shared.status === 'connected' && !expired} members={current?.connected_members || []} roomMembers={roomMembers} connectionMessage={expired ? shared.error : undefined}
               presenceKnown={shared.presenceFresh && (current?.presence_status ? current.presence_status === 'observed' : !shared.runtime && !!current?.connected_members)} sessionActive={!expired} gameType={selectedGame} onGameTypeChange={setGame} onEntryError={()=>setTransferring(false)} />}</GameRoomNameContext.Provider>
           </View>
         </View>
@@ -661,8 +699,8 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
     setHatterikaRoom(target);
     if(!enterRooms.some(item=>item.room_id===target.room_id))shared.createdRoom(target);
     enterRoom(target);
-  }} onCreated={(created,game,match)=>{
-    setCreateTableOpen(false);setLinkedMatch(match);setLinkedEntry({matchId:match,action:'watch'});enterRoom(created,game);
+  }} onCreated={(created,game,match,initialView)=>{
+    setCreateTableOpen(false);setLinkedMatch(match);setLinkedEntry({matchId:match,action:'watch',initialView});enterRoom(created,game);
   }}/>}
   {session && <ProfileModal visible={lobbyProfileOpen} onClose={() => setLobbyProfileOpen(false)}>
     <ProfileScreen session={session} personal={personal} onBack={() => setLobbyProfileOpen(false)} onSignOut={signOut} />
@@ -677,7 +715,7 @@ export function SharedRoomsScreen({ onExit, invitation: externalInvitation, dism
               onPress={submitAccount}
               style={[styles.button, { backgroundColor: colors.primary }, authDisabled && styles.disabled]}>
               <Text style={[styles.buttonText, { color: colors.onPrimary }]}>{authMode === 'signup' ? ui("common.create_account") : ui("common.sign_in")}</Text>
-            </Pressable></View></FormFooter>}{room && !expired && !invitation && !gameOpen && chat.view}{lobbyRules.view}{transferring&&!gameOpen&&<TableTransfer />}</KeyboardFrame></HeaderProfileContext.Provider></PushProvider></HeaderHomeContext.Provider>;
+            </Pressable></View></FormFooter>}{room && !expired && !invitation && !gameOpen && chat.view}{lobbyRules.view}{transferring&&!gameOpen&&<TableTransfer onBack={returnFromTransfer} />}</KeyboardFrame></HeaderProfileContext.Provider></PushProvider></HeaderHomeContext.Provider>;
 }
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   page: { flex: 1 }, container: { alignItems: 'center', paddingHorizontal: 16 }, content: { width: '100%', maxWidth: 1120 },

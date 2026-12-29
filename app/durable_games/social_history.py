@@ -32,9 +32,15 @@ class SocialHistory:
             other_user_id=f'user-{r[3] if user==r[2] else r[2]}' if r[1]=='conversation' else None) for r in rows[:limit]],
             next_lane_id=str(rows[limit-1][0]) if len(rows)>limit else None)
 
-    async def page(self, actor, lane_id, *, after=0, limit=100):
+    async def page(self, actor, lane_id, *, after=0, limit=100, recent=0):
         sequence(after)
         bound(limit)
+        # The latest window is a snapshot. Forward pages keep their original cursor contract.
+        if recent:
+            bound(recent, maximum=1000)
+            limit = recent
+        order = ' ORDER BY sequence DESC LIMIT %s' if recent else ' ORDER BY sequence LIMIT %s'
+        count = limit if recent else limit + 1
         lane_id = UUID(str(lane_id))
         async with self.pool.connection() as connection:
             async with connection.transaction():
@@ -43,14 +49,20 @@ class SocialHistory:
                 await authorize_social(connection,target,actor)
                 if target.kind == 'conversation':
                     rows = await (await connection.execute('''SELECT id,sequence,sender_id,recipient_id,text,sent_at,command_id
-                        FROM direct_messages WHERE lane_id=%s AND sequence>%s ORDER BY sequence LIMIT %s''',
-                        (lane_id,after,limit+1))).fetchall()
+                        FROM direct_messages WHERE lane_id=%s AND sequence>%s''' + order,
+                        (lane_id,after,count))).fetchall()
+                    if recent:
+                        rows = rows[::-1]
                     items = [dict(id=str(r[0]),sequence=r[1],sender_id=f'user-{r[2]}',recipient_id=f'user-{r[3]}',
                                   text=r[4],sent_at=r[5].isoformat(),command_id=r[6] if f'user-{r[2]}' == actor else None) for r in rows[:limit]]
                 else:
                     rows = await (await connection.execute('''SELECT id,sequence,kind,COALESCE(source_actor_id,actor_id),
                         payload,created_at,read_at FROM friend_notifications
-                        WHERE lane_id=%s AND sequence>%s AND social_notification_allowed(%s,COALESCE(source_actor_id,actor_id),kind,payload,created_at) ORDER BY sequence LIMIT %s''', (lane_id,after,user_uuid(actor),limit+1))).fetchall()
+                        WHERE lane_id=%s AND sequence>%s AND social_notification_allowed(%s,COALESCE(source_actor_id,actor_id),kind,payload,created_at)'''
+                        + (' AND read_at IS NULL' if recent else '') + order,
+                        (lane_id,after,user_uuid(actor),count))).fetchall()
+                    if recent:
+                        rows = rows[::-1]
                     items = [dict(id=str(r[0]),sequence=r[1],kind=r[2],actor_id=f'user-{r[3]}' if r[3] else None,
                         payload=r[4],created_at=r[5].isoformat(),read=r[6] is not None) for r in rows[:limit]]
                 if target.kind == 'conversation':
@@ -94,6 +106,27 @@ class SocialHistory:
                 from app.moderation.visibility import redact_messages
                 items=[dict(id=str(r[0]),sender_id=f'user-{r[1]}',recipient_id=f'user-{r[2]}',text=r[3],sent_at=r[4].isoformat()) for r in reversed(selected)]
                 return dict(source='legacy',items=await redact_messages(connection,'direct',items),
+                    next_before=dict(at=selected[-1][4].isoformat(),id=str(selected[-1][0])) if len(rows)>limit else None)
+
+    async def unread_notifications(self, actor, *, before=None, limit=100):
+        # Filter before pagination. Read legacy rows and internal events such
+        # as old matchmaking offers must not crowd out actionable notices.
+        bound(limit)
+        user, boundary = user_uuid(actor), self._before(before)
+        where = ' AND (created_at,id)<(%s::timestamptz,%s::uuid)' if boundary else ''
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+                await authorize_social(connection, LaneTarget(kind='recipient',recipient_id=user), actor)
+                rows = await (await connection.execute('''SELECT id,kind,COALESCE(source_actor_id,actor_id),
+                    payload,created_at FROM friend_notifications WHERE user_id=%s AND read_at IS NULL
+                    AND kind IN ('friend_accepted','friend_rejected','chat','poke','settlement_requested','settlement_accepted')
+                    AND social_notification_allowed(%s,COALESCE(source_actor_id,actor_id),kind,payload,created_at)'''
+                    + where + ' ORDER BY created_at DESC,id DESC LIMIT %s',
+                    (user,user,*(boundary or ()),limit+1))).fetchall()
+        selected = rows[:limit]
+        return dict(items=[dict(id=str(r[0]),kind=r[1],actor_id=f'user-{r[2]}' if r[2] else None,
+                    payload=r[3],created_at=r[4].isoformat(),read=False) for r in selected],
                     next_before=dict(at=selected[-1][4].isoformat(),id=str(selected[-1][0])) if len(rows)>limit else None)
 
     async def legacy_notifications(self, actor, *, before=None, limit=100):

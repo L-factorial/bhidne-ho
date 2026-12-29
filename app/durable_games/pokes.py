@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import uuid5, NAMESPACE_URL
 from pydantic import Field
 from app.models.poke import PlayerPhraseInput
-from app.models.table_social import TablePokePayload
+from app.models.table_social import TablePokePayload as ReactionPayload
 from app.runtime.command_runtime import OutgoingEvent
 from .checkpoint_store import user_uuid
 from .checkpoints import canonical_json
@@ -13,8 +13,39 @@ from .queries import require_member, QueryAccessDenied
 from .recovery import rebuild_hosted_game
 
 
+class TablePokePayload(ReactionPayload):
+    recipient_user_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 class Poke(PlayerPhraseInput):
+    recipient_user_id: str | None = Field(default=None, min_length=1, max_length=128)
     recipient_player_id: Annotated[int, Field(strict=True, ge=1)] | None = None
+
+
+class PokeConflict(ValueError):
+    """The selected player or match is no longer current."""
+
+
+def resolve_recipient(poke, seats, actor, expected_revision, current_revision):
+    if actor not in seats:
+        raise QueryAccessDenied('Take a seat before sending a poke.')
+    if expected_revision is None or expected_revision > current_revision:
+        raise PokeConflict('Invalid table revision.')
+    if poke.recipient_player_id is None:
+        if poke.recipient_user_id is not None:
+            raise PokeConflict('Missing recipient seat.')
+        return None
+    recipient = next((user for user, seat in seats.items() if seat == poke.recipient_player_id), None)
+    if recipient is None or recipient == actor:
+        raise PokeConflict('Choose another occupied seat.')
+    # A bid advances the revision without changing seats. Older clients only
+    # identify the seat, so they still need an exact revision to avoid retargeting.
+    if poke.recipient_user_id is None:
+        if expected_revision != current_revision:
+            raise PokeConflict('The table changed. Choose the player again.')
+    elif poke.recipient_user_id != recipient:
+        raise PokeConflict('The selected player changed seats.')
+    return recipient
 
 
 async def execute(claim, checkpoints):
@@ -29,19 +60,14 @@ async def execute(claim, checkpoints):
         await require_member(connection, claim.target.room_id, actor)
         poke = (TablePokePayload if request.command == 'send-reaction' else Poke).model_validate_json(canonical_json(request.payload))
         from app.moderation.policy import require_posting
-        await require_posting(connection, actor, text=getattr(poke, 'text', None), consume=True)
         if request.command == 'send-reaction' and poke.reaction is None:
             raise ValueError('Choose a reaction.')
-        if game.ended or request.match_id != game.match_id or request.expected_revision != data['table_revision']:
+        if game.room_id != claim.target.room_id or game.ended or request.match_id != game.match_id:
             raise ValueError('The table changed. Reopen it before sending a poke.')
         users = game.table.next_seats if game.table.next_seats is not None else game.users
         seats = {u: game.flush_seats[u] if game.game_type == 'flush' else index+1
                  for index,u in enumerate(users) if u is not None and u not in game.departed}
-        if actor not in seats:
-            raise QueryAccessDenied('Take a seat before sending a poke.')
-        recipient = next((u for u,seat in seats.items() if seat == poke.recipient_player_id),None)
-        if poke.recipient_player_id is not None and (recipient is None or recipient == actor):
-            raise ValueError('Choose another occupied seat.')
+        recipient = resolve_recipient(poke, seats, actor, request.expected_revision, data['table_revision'])
         if recipient:
             from app.player_blocks.service import require_contact
             await require_contact(connection,actor,recipient,lane=claim.entry.lane_id,sequence=claim.entry.sequence)
@@ -54,6 +80,8 @@ async def execute(claim, checkpoints):
             (claim.entry.lane_id,actor))).fetchone()
         if recent:
             raise ValueError('Give that poke a moment before sending another.')
+        # Only valid sends consume the budget. Emoji reactions have no typed message.
+        await require_posting(connection, actor, text=request.payload.get('text'), consume=True)
     except (ValueError,QueryAccessDenied) as error:
         detail = str(error)
     outcome=dict(command_id=request.command_id,status='rejected' if detail else 'accepted',revision=data['table_revision'])

@@ -19,7 +19,7 @@ import { usePersistentNotice } from '../multiplayer/usePersistentNotice';
 import { playerPresence } from '../multiplayer/playerPresence';
 import { isVisibleRoomTable } from '../multiplayer/tableNavigation';
 import { retryingError, playerError } from '../multiplayer/playerError.ts';
-import { committedSnapshot } from '../multiplayer/committedSnapshot';
+import { committedSnapshot, followsRematch } from '../multiplayer/committedSnapshot';
 import type { OriginalDistributedRuntime } from '../multiplayer/OriginalDistributedRuntime';
 import type { SelectedTable } from '../multiplayer/DistributedControls';
 import { DistributedGameCommandClient, GameConfirmationPending } from '../multiplayer/DistributedGameCommandClient';
@@ -58,7 +58,7 @@ import { request } from '../multiplayer/api';
 
 type InvitePlayer = { user_id: string; display_name: string; username?: string | null; eligible?: boolean; reason?: string | null };
 
-export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavigationId, onOpenLedger, onReturnToTable, runtime, socialChannel, chat, onOpenChange, onViewChange, onLoadingChange, requestedMatchId, requestedEntry, onEntryError, roomId, apiUrl, token, connected, sessionActive = true, members, presenceKnown = true, roomMembers = members, connectionMessage, userId, pokes, personal, onGameTypeChange, creationEnabled = true, gameType = 'callbreak' }: {
+export function RoomGameControl({ initialView, joinView, onOpenHatterika, requestedChat, requestedNavigationId, onOpenLedger, onReturnToTable, runtime, socialChannel, chat, onOpenChange, onViewChange, onLoadingChange, requestedMatchId, requestedEntry, onEntryError, roomId, apiUrl, token, connected, sessionActive = true, members, presenceKnown = true, roomMembers = members, connectionMessage, userId, pokes, personal, onGameTypeChange, creationEnabled = true, gameType = 'callbreak' }: {
   onOpenHatterika: () => void;
   requestedChat?:{matchId:string;eventId:string;scope?:'table'|'game';gameId?:string}; requestedNavigationId?:string;
   onOpenLedger?: (target:LedgerTarget)=>void;
@@ -67,6 +67,7 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   presenceKnown?: boolean;
   socialChannel?: TableSocialChannel; chat?: ReactNode; onOpenChange?: (open: boolean) => void; onViewChange?: (match:string|null)=>void;
   onLoadingChange?: (loading: boolean) => void;
+  initialView?:Snapshot; joinView?:import('../multiplayer/playFeed').JoinView;
   requestedMatchId?: string; requestedEntry?: TableEntry; onEntryError?:()=>void;
   gameType?: 'callbreak' | 'marriage' | 'flush' | 'hatterika';
   onGameTypeChange?: (game:'callbreak'|'marriage'|'flush'|'hatterika')=>void; creationEnabled?: boolean;
@@ -82,8 +83,11 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   const styles = useThemedStyles(createStyles);
   const mobile = useWindowDimensions().width < 900;
   const insets = useSafeAreaInsets();
-  const social = useRoomPokes(roomId, userId, token, connected);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // Creation already loaded the committed table. Show it during live subscription setup.
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(()=>
+    runtime && initialView && initialView.room_id===roomId && initialView.match_id===requestedMatchId
+      && initialView.status==='waiting' ? initialView : null);
+  const social = useRoomPokes(roomId, userId, token, connected, runtime ? snapshot?.players : undefined);
   const snapshotRef=useRef(snapshot);snapshotRef.current=snapshot;
   const rescheduleRefresh=useRef<()=>void>(()=>{});
   const [legacyHatterika, setLegacyHatterika] = useState(false);
@@ -142,11 +146,11 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
       action:(body:object,signal:AbortSignal)=>send('/action',body,signal)};
   },[base,token,roomId,userId,runtime]);
   useEffect(() => {
-    if (requestedMatchId) { selectedMatch.current = requestedMatchId; setActionTick(v => v + 1); }
+    if (requestedMatchId && requestedMatchId!==selectedMatch.current) { selectedMatch.current = requestedMatchId; setActionTick(v => v + 1); }
   }, [requestedMatchId]);
   const commandClient = useMemo(() => runtime
     ? new DistributedGameCommandClient(runtime.root.session.command('original-game-actions'),
-      (signal,invalidate=false)=>runtime.root.readGameView<Snapshot>(roomId,selectedMatch.current??null,signal,invalidate),
+      (signal,invalidate=false)=>runtime.root.readGameView<Snapshot>(roomId,selectedMatch.current??null,signal,invalidate,snapshotRef.current),
       snapshot=>({...snapshot,room_id:roomId}) as unknown as SelectedTable,()=>runtime.root.pushViewsEnabled)
     : new GameCommandClient(transport), [transport,runtime,roomId]);
   const [actionTick, setActionTick] = useState(0);
@@ -246,6 +250,8 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
     };
   }, [commandClient, sessionActive]);
 
+  const directSeat=runtime && sessionActive && requestedEntry==='seat' && joinView?.room_id===roomId
+    && joinView.match_id===requestedMatchId && !commandClient.pending ? joinView : undefined;
   const refreshClient = useRef(commandClient);
   useEffect(() => {
     if(!runtime || refreshClient.current!==commandClient)setSynced(false);
@@ -278,12 +284,16 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
             else showNotice();
           }
           const presentationEpoch=presentation.snapshot().epoch;
-          const result = await commandClient.refresh(controller.signal);
+          // A first load can request a fresh snapshot directly. Recovery of a
+          // pending move or failed read still needs the separate resume check.
+          const freshRead=commandClient instanceof DistributedGameCommandClient && !hadPending
+            && !refreshFailed && !snapshotRef.current && !presentation.snapshot().ready;
+          const result = freshRead ? await commandClient.refresh(controller.signal,true) : await commandClient.refresh(controller.signal);
           if (controller.signal.aborted || generation.current !== version) return;
           const state=presentation.snapshot();
           // An accepted pending command may use an observed projection. Resume
           // needs a new authoritative read before transient effects are armed.
-          const data = state.active&&!state.ready
+          const data = state.active&&!state.ready&&!freshRead
             ? committedSnapshot(result.snapshot,await transport.snapshot(controller.signal)) : result.snapshot;
           if(controller.signal.aborted||generation.current!==version)return;
           presentation.confirm(presentationEpoch);
@@ -316,7 +326,8 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
         if (!controller.signal.aborted) schedule();
       }
     }
-    if (sessionActive) refresh();
+    // The first join returns a committed snapshot. Resume normal reads in its finally block.
+    if (sessionActive && !(directSeat && actionTick===0 && !snapshotRef.current)) refresh();
     return () => {
       controller.abort(); clearTimeout(timer); if(rescheduleRefresh.current===schedule)rescheduleRefresh.current=()=>{};
     };
@@ -327,13 +338,22 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
       if (view.room_id !== roomId) return;
       if (!view.snapshot) { setActionTick(value=>value+1); return; }
       const next = view.snapshot as unknown as Snapshot;
-      if (selectedMatch.current && next.match_id !== selectedMatch.current) return;
+      if (selectedMatch.current && next.match_id !== selectedMatch.current) {
+        if(!followsRematch(snapshotRef.current,selectedMatch.current,next))return;
+        selectedMatch.current=next.match_id;
+        setScopedChat(undefined);
+        setError('');
+        presentation.reset();
+        // Restart the old match's polling effect. Pending receipts remain
+        // bound to the original command and are reconciled by the client.
+        setActionTick(value=>value+1);
+      }
       setSnapshot(current=>committedSnapshot(current,next));
       if(commandClient instanceof DistributedGameCommandClient)commandClient.observe(next);
       setSynced(true); setRefreshError(''); setError(current=>clearObsoleteTurnError(current,next));
-      snapshotRef.current=next;rescheduleRefresh.current();
+      snapshotRef.current=committedSnapshot(snapshotRef.current,next);rescheduleRefresh.current();
     });
-  }, [runtime, roomId, sessionActive, commandClient]);
+  }, [runtime, roomId, sessionActive, commandClient, presentation]);
 
   useEffect(() => {
     if(!runtime)return;
@@ -458,15 +478,17 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   const leaveControl = !snapshot?.table?.current_user.can_leave_seat && !snapshot?.table?.current_user.can_abandon_match && !snapshot?.table?.current_user.can_pause_match && snapshot?.your_player_id
     ? <Pressable accessibilityRole="button" accessibilityLabel={snapshot.game_type === 'flush' || snapshot.game_type === 'marriage' ? ui("rooms.leave_table") : ui("common.leave_gameortable", { "gameOrTable": noun })} disabled={busy} accessibilityState={{ disabled: busy }} onPress={() => void lobbyAction('/leave')} style={{ minHeight: 44, padding: 10, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 8 }}><Ionicons name="exit-outline" size={19} color={colors.text} /><Text style={[styles.text, { color: colors.text }]}>{snapshot.game_type === 'flush' || snapshot.game_type === 'marriage' ? ui("rooms.leave_table") : ui("common.leave_gameortable", { "gameOrTable": noun })}</Text></Pressable> : null;
   const ruleReview = snapshot?.rule_proposal && <RuleProposal key={snapshot.rule_proposal.id} proposal={snapshot.rule_proposal} busy={busy} userId={userId} error={uiLabel(error, 'feedback')} vote={accept => void lobbyAction('/rule-vote', { proposal_id: snapshot.rule_proposal!.id, accept })} />;
-  async function enterTable(matchId: string, action: TableEntry) {
-    if (busy || pending.current) return;
+  async function enterTable(matchId: string, action: TableEntry, target?:import('../multiplayer/playFeed').JoinView) {
+    if (pending.current || pendingAction || !sessionActive || (!synced && !target)) return;
     pending.current = true; const version = ++generation.current; setBusy(true); setError('');
     try {
       const path=`?match_id=${encodeURIComponent(matchId)}`;
       let data:Snapshot;
       try{
         data = await api(action === 'seat' ? '/join' : action === 'queue' ? '/table/join-queue' : path,
-          action === 'watch' ? undefined : { match_id: matchId });
+          action === 'watch' ? undefined : { match_id: matchId,
+            ...(target ? {joinView:target} : runtime && action==='seat' && snapshot?.match_id===matchId && snapshot.room_id===roomId
+              ? {joinView:{room_id:roomId,match_id:matchId,table_id:snapshot.table_id,table_revision:snapshot.table_revision}} : {}) });
       }catch(failure){
         // A seat can disappear after the feed is read. Only a definitive
         // capacity rejection may become spectator entry; uncertain commands
@@ -479,9 +501,12 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
       if (!alive.current || generation.current !== version) return;
       if (data.seated_elsewhere) { setError(ui('feedback.leave_first')); return; }
       selectedMatch.current = data.match_id;
+      if(target){setSynced(true);setRefreshError('');}
       setSnapshot(data); setLive(true); setOpen(true);
     } catch (failure) {
       if (!alive.current || generation.current !== version) return;
+      // Even if confirmation timed out, let the player use the room again.
+      if(requestedMatchId===matchId)onEntryError?.();
       setError(playerError(failure, ui("feedback.could_not_enter_this_table")));
       if (failure instanceof GameRequestError && failure.detail?.code === 'PLAYER_ALREADY_AT_TABLE') {
         setOpen(false);
@@ -494,12 +519,12 @@ export function RoomGameControl({ onOpenHatterika, requestedChat, requestedNavig
   }
   const enteredFromLobby = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!requestedMatchId || !requestedEntry || requestedEntry === 'watch' || busy || snapshot?.match_id !== requestedMatchId) return;
+    if (!requestedMatchId || !requestedEntry || requestedEntry === 'watch' || pendingAction || (!directSeat && (busy || snapshot?.match_id !== requestedMatchId))) return;
     const key = `${requestedMatchId}:${requestedEntry}`;
     if (enteredFromLobby.current === key) return;
     enteredFromLobby.current = key;
-    void enterTable(requestedMatchId, requestedEntry);
-  }, [requestedMatchId, requestedEntry, busy, snapshot?.match_id]);
+    void enterTable(requestedMatchId, requestedEntry,directSeat);
+  }, [requestedMatchId, requestedEntry, busy, pendingAction, snapshot?.match_id,directSeat]);
   const loadingTables = !snapshot && (!refreshError || isActivityCopy(refreshError)) && sessionActive;
   useEffect(() => { onLoadingChange?.(loadingTables); }, [loadingTables, onLoadingChange]);
   if (loadingTables && !open && !seatConflict) return <View testID="room-tables-loading" style={{flex:1,minHeight:260,alignItems:'center',justifyContent:'center',padding:24,gap:12}}>

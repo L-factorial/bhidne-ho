@@ -210,7 +210,8 @@ def test_table_invitation_adds_room_access_but_never_assigns_a_seat():
 
 def test_directory_actions_are_viewer_specific_and_do_not_expose_hands():
     with TestClient(create_app()) as client:
-        headers = [{'Authorization': 'Bearer ' + client.post('/auth/guest', json={'display_name': 'Player 1'}).json()['token']} for _ in range(3)]
+        users = [client.post('/auth/guest', json={'display_name': 'Player 1'}).json() for _ in range(3)]
+        headers = [{'Authorization': 'Bearer ' + user['token']} for user in users]
         for h in headers:
             client.post('/rooms/cards/enter', headers=h, json={})
         created = client.post('/test-games/cards', headers=headers[0], json={
@@ -221,7 +222,8 @@ def test_directory_actions_are_viewer_specific_and_do_not_expose_hands():
         assert card(0)['current_user']['is_seated']
         assert card(1)['current_user']['can_join']
         assert card(1)['phase'] == 'OPEN'
-        assert card(1)['seated_players'] == [{'seat_id': 1, 'display_name': 'Player 1'}]
+        assert card(1)['seated_players'] == [{'seat_id': 1, 'user_id': users[0]['user_id'],
+                                              'avatar_url': None, 'display_name': 'Player 1'}]
         client.post('/test-games/cards/join', headers=headers[1], json={'match_id': mid})
         assert card(2)['players'] == 2
         assert not card(2)['current_user']['can_join']

@@ -30,6 +30,7 @@ const room={room_id:snapshot.room_id,name:'Socket fixture',creator_id:user.user_
    else if(p==='/distributed/streams/open'){const target=req.postDataJSON();body={lane_id:target.kind,target};}
    else if(p.includes('/history/'))body={items:[],next_sequence:null};
    else if(p.includes('/legacy/'))body={items:[],next_cursor:null};
+   else if(p==='/distributed/ui/notifications')body={items:[],next_before:null};
    else if(p==='/distributed/ui/rooms')body={items:[room],next_room_id:null};
    else if(p==='/distributed/ui/memberships')body={items:[{...room,role:'owner'}],next_room_id:null};
    else if(p==='/distributed/ui/active-tables')body={items:[],next_room_id:null};
@@ -82,17 +83,35 @@ const room={room_id:snapshot.room_id,name:'Socket fixture',creator_id:user.user_
   await page.waitForTimeout(24500);
   assert.equal(reads.length,refreshed+1,'fallback resumes 30 seconds after the event refresh if no further updates arrive');
   console.log('PASS mounted UI: fallback polling resumes after 30 seconds without updates');
+  const activity=page.getByTestId('activity-line');
+  await activity.waitFor({state:'hidden'});
   rejectChat=true;const chat=[...socket.subscriptions].find(([,lane])=>lane==='table_chat');assert.ok(chat);
   socket.ws.send(JSON.stringify({type:'STREAM_CLOSED',subscription_id:chat[0]}));
-  await page.getByText('Updating chat…',{exact:true}).waitFor();
+  await activity.waitFor();
   assert.equal(sockets.length,1);assert.equal(await page.getByText(/Reconnecting/).count(),0);
-  rejectChat=false;await page.getByText('Updating chat…',{exact:true}).waitFor({state:'hidden'});
+  rejectChat=false;await activity.waitFor({state:'hidden'});
+  await until(()=>[...socket.subscriptions].some(([id,lane])=>lane==='table_chat'&&id!==chat[0]));
   console.log('PASS mounted UI: isolated chat recovery does not reconnect gameplay');
   socket.ws.close({code:1001,reason:'fixture disconnect'});await until(()=>sockets.length===2);
   await until(()=>sockets[1].subscriptions.size>=6);await page.waitForTimeout(1700);
   assert.equal(await page.getByText(/Reconnecting/).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('PASS mounted UI: genuine disconnect replaces socket and restores subscriptions');
+  // The other player starts a new match on the same table while we stay in the room.
+  await page.getByText('Table-1',{exact:true}).first().waitFor();
+  const table=[...sockets[1].subscriptions].find(([,lane])=>lane==='table');
+  assert.ok(table);
+  snapshot.table_revision++;
+  snapshot.match_id='f'.repeat(32);
+  snapshot.durable_game_id='ffffffff-ffff-ffff-ffff-ffffffffffff';
+  snapshot.game.revision=0;
+  Object.assign(snapshot.tables[0],{match_id:snapshot.match_id,name:'Rematch fixture'});
+  sockets[1].ws.send(JSON.stringify({type:'DELIVERY_PAGE',subscription_id:table[0],lane_id:'table',after_sequence:0,
+    scanned_sequence:1,has_more:false,events:[{event_id:'fixture-rematch',lane_id:'table',sequence:1,
+    event_type:'NEXT_MATCH_READY',event_version:1,payload:{}}]}));
+  await page.getByText('Rematch fixture',{exact:true}).first().waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('PASS mounted UI: remote rematch with a reset game revision replaces the previous match');
  }catch(error){console.error({errors,external,reads:reads.length,sockets:sockets.length});throw error;}
  finally{await context.close();await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

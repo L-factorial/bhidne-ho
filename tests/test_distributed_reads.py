@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg.errors import SerializationFailure
 
 from app.durable_games.read_transport import DistributedReads
 from app.durable_games.inbox import LaneTarget
@@ -8,6 +9,24 @@ from app.durable_games.queries import QueryAccessDenied
 from test_checkpoint_store import database
 from test_delivery import sql
 from test_durable_social import setup
+
+
+async def test_room_chat_open_rechecks_snapshot_after_lane_race(database, monkeypatch):
+    pool, _, _, users = database
+    reads = DistributedReads(pool)
+    target = LaneTarget(kind='room_chat', room_id='room')
+    ensure = reads.inbox.ensure_lane_in_transaction
+    levels = []
+
+    async def concurrent_open(connection, lane):
+        levels.append((await (await connection.execute('SHOW transaction_isolation')).fetchone())[0])
+        if len(levels) == 1:
+            raise SerializationFailure('Concurrent lane creation')
+        return await ensure(connection, lane)
+
+    monkeypatch.setattr(reads.inbox, 'ensure_lane_in_transaction', concurrent_open)
+    assert (await reads.open(users[0], target))['target']['kind'] == 'room_chat'
+    assert levels == ['repeatable read', 'repeatable read']
 
 
 async def test_bootstrap_is_idempotent_and_recipient_is_actor_bound(database):

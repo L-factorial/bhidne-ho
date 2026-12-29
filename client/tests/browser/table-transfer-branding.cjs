@@ -43,9 +43,10 @@ const waiting=require('../fixtures/join-after-marriage.json').after;
     ws.send(JSON.stringify({type:'CONNECTED'}));ws.onMessage(raw=>{if(JSON.parse(raw).type==='HEARTBEAT')ws.send(JSON.stringify({type:'HEARTBEAT_ACK'}));});
    });
    await page.goto(site);
+   await page.getByTestId('play-with-friends').click();
    if(flow==='play')await page.getByRole('button',{name:/Return to table/}).first().click();
    else{
-    await page.getByRole('button',{name:'Create game',exact:true}).first().click();
+    await page.getByRole('button',{name:'Create game table',exact:true}).first().click();
     await page.getByTestId('create-game-table').getByRole('button',{name:'Create game',exact:true}).click();
    }
    const transition=page.getByTestId('table-transfer');await transition.waitFor();

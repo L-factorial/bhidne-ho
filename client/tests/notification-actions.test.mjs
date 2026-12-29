@@ -21,3 +21,20 @@ test('friend actions preserve chat and unrelated social notifications',()=>{
  assert.equal(matchesNotification(row('2','direct'),action),false);
  assert.equal(matchesNotification({...row('3','direct',undefined,undefined,'b'),kind:'friend_rejected'},action),false);
 });
+
+test('opening a table scans older alerts once and leaves unrelated chats alone',async()=>{
+ const {actionIds}=await import('../src/multiplayer/notificationActions.ts');
+ const row=(id,match_id)=>({id,kind:'chat',payload:{room_id:'r',match_id}});
+ const list=[row('1','other'),row('2','here'),row('3','elsewhere'),row('4','here')];
+ let calls=0;
+ const reads={inbox:async before=>{
+   calls++;
+   const i=before?list.findIndex(item=>item.id===before.id)+1:0;
+   return {items:list.slice(i,i+2),next_before:i+2<list.length?{at:'now',id:list[i+1].id}:null};
+ }};
+ const scan=seen=>actionIds(reads,{kind:'table',roomId:'r',matchId:'here'},new AbortController().signal,seen);
+ const result=await scan();
+ assert.deepEqual(result.ids,['2','4']);assert.equal(calls,2);
+ list.splice(3,1);list.splice(1,1);list.unshift(row('5','here'));
+ assert.deepEqual((await scan(new Set(result.newest))).ids,['5']);assert.equal(calls,3);
+});

@@ -170,7 +170,10 @@ def build_server(pool, redis, *, internal_address, signal_secret, auth, allowed_
     async def wake_room_lane(room_id, lane_id):
         # Ingress supplies room + lane; routing derives the authoritative room
         # from the persisted lane and accepts only the lane ID.
-        return await router.wake(lane_id)
+        result = await router.wake(lane_id)
+        if result in ('unowned', 'expired'):
+            discovery.notify_pending(room_id)
+        return result
 
     from .ephemeral import EphemeralService, EphemeralLimits
     ephemeral = EphemeralService(pool, presence, signals, gateway,

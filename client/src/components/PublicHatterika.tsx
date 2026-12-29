@@ -1,3 +1,5 @@
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState } from 'react';
 import { ui } from '../i18n/copy';
 import { publicRequestId, type PublicHatterikaTable } from '../multiplayer/usePublicPlay';
@@ -21,6 +23,7 @@ export function PublicHatterika({
   error: string;
   send: (op: string, body: object) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const { theme } = useTableTheme();
   const [confirm, setConfirm] = useState(false);
   const exit = () => send('exit', { match_id: table.match });
@@ -35,6 +38,8 @@ export function PublicHatterika({
     <GameModalRoot visible onRequestClose={back}>
       <ThemeContext.Provider value={theme}>
         <GameModalContent>
+          <View style={{flex:1,backgroundColor:theme.colors.background,paddingTop:insets.top,
+            paddingBottom:insets.bottom,paddingLeft:insets.left,paddingRight:insets.right}}>
           {table.public_misses > 0 && !table.finished && (
             <Text style={{ color: theme.colors.danger, textAlign: 'center' }}>
               {ui('rooms.public_missed_callbreak', { misses: table.public_misses })}
@@ -61,6 +66,7 @@ export function PublicHatterika({
               return undefined;
             }}
           />
+          </View>
           {confirm && !table.finished && <ExitDialog title={ui('rooms.public_leave')} confirm={ui('rooms.public_leave')}
             detail={ui('hatterika.forfeit')} busy={busy} onClose={() => setConfirm(false)} onConfirm={exit} />}
         </GameModalContent>

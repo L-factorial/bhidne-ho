@@ -304,3 +304,52 @@ async def test_mid_round_flush_timeout_releases_only_folded_seat_and_remaining_p
         assert saved.checkpoint['data']['engine']['state']['status']=='finished'
         assert (await pool.execute('SELECT count(*) FROM game_finalization_jobs')).rows==[(1,)]
     finally:await host.close()
+
+
+@pytest.mark.parametrize('kind, command, payload', [
+    ('marriage', 'DRAW_CARD', {'source': 'stock'}),
+    ('flush', 'DEAL_CARDS', {}),
+    ('callbreak', 'SHUFFLE_DECK', {}),
+])
+async def test_late_game_command_cannot_overtake_queued_timeout(database, kind, command, payload):
+    env = await setup(database, kind, started=True)
+    pool, store, fence, users, host, game, inbox, lane, executor, dispatcher = env
+    try:
+        due = await due_checkpoint(env)
+        actor = next(iter(due.session['turns'].values()))['user_id']
+        game_lane = await inbox.ensure_lane(LaneTarget(kind='game', room_id='room',
+            table_id=UUID(game.table.table_id), game_id=game.durable_game_id))
+        assert await dispatcher.dispatch_one(lane, fence)
+        body = dict(command_id=uuid4().hex, command=command, match_id=game.match_id,
+                    expected_revision=engine_state(due).revision, payload=payload)
+        await inbox.enqueue(game_lane, actor, body)
+        result = (await GameLaneExecutor(inbox).execute_one(game_lane, fence)).outcome
+        assert result['status'] == 'rejected' and 'Turn expired' in result['detail']
+        assert (await executor.execute_one(lane, fence)).outcome['status'] == 'accepted'
+        assert (await inbox.enqueue(game_lane, actor, body)).outcome == result
+    finally:
+        await host.close()
+
+
+async def test_queued_before_deadline_survives_slow_executor(database):
+    env = await setup(database, 'marriage', started=True)
+    pool, store, fence, users, host, game, inbox, lane, executor, dispatcher = env
+    try:
+        turn = next(iter(game.session['turns'].values()))
+        actor = turn['user_id']
+        game_lane = await inbox.ensure_lane(LaneTarget(kind='game', room_id='room',
+            table_id=UUID(game.table.table_id), game_id=game.durable_game_id))
+        body = dict(command_id=uuid4().hex, command='DRAW_CARD', match_id=game.match_id,
+                    expected_revision=engine_state(game).revision, payload={'source': 'stock'})
+        await inbox.enqueue(game_lane, actor, body)
+        # Model a deadline just after admission, before the worker takes the claim.
+        admitted, = (await pool.execute("""SELECT extract(epoch FROM created_at)::float8
+            FROM command_inbox WHERE lane_id=%s AND command_id=%s""", (game_lane, body['command_id']))).rows[0]
+        turn['deadline'] = admitted + 0.000001
+        await store.save(capture_checkpoint(game, table_revision=1), expected_revision=0, fence=fence)
+        assert (await pool.execute('SELECT extract(epoch FROM clock_timestamp())::float8')).rows[0][0] > turn['deadline']
+        result = (await GameLaneExecutor(inbox).execute_one(game_lane, fence)).outcome
+        assert result['status'] == 'accepted'
+        assert (await inbox.enqueue(game_lane, actor, body)).outcome == result
+    finally:
+        await host.close()

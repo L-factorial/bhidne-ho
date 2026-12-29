@@ -45,6 +45,12 @@ class PublicHatterika:
         ids = {u: str(i) for i, u in enumerate(self.users, 1)}
         view = self.table.view(user)
         view.update(me=ids[user], host=False)
+        # Replacement bots play out the cards but their seats forfeited.
+        # Score only the remaining humans, just as settlement does.
+        if view['finished']:
+            high = max((p['points'] for i, p in enumerate(view['players'], 1) if i not in bots), default=None)
+            for i, seat in enumerate(view['players'], 1):
+                seat['winner'] = i not in bots and seat['points'] == high
         for i, seat in enumerate(view['players'], 1):
             seat.update(id=str(i), bot=i in bots, avatar=None if i in bots else avatars.get(seat['id']),
                         name=str(i) if i in bots else names.get(seat['id'], f'Player {i}'))

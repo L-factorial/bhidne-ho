@@ -8,12 +8,19 @@ import time
 from uuid import UUID
 
 from app.models.chat import ChatInput
-from app.models.table_social import TablePokePayload
-from .pokes import Poke
+from .pokes import Poke, TablePokePayload, PokeConflict, resolve_recipient
 from .checkpoint_store import PostgresCheckpointStore, user_uuid
 from .inbox import LaneTarget, InboxRequest
 from .queries import QueryAccessDenied, require_member, _ProjectionHost
 from .recovery import rebuild_hosted_game
+
+
+class PokeRateLimited(Exception):
+    pass
+
+
+class PokeUnavailable(Exception):
+    pass
 
 
 _LIMIT = '''
@@ -75,8 +82,14 @@ class EphemeralLimits:
         except Exception:
             if durable:
                 return  # Durable SQL policy remains available during Redis loss.
+            if poke:
+                raise PokeUnavailable() from None
             raise QueryAccessDenied('Live chat is unavailable; try again later.') from None
         if result < 0:
+            if poke:
+                if result == -3:
+                    raise PokeConflict('Request ID identifies another message.')
+                raise PokeRateLimited()
             raise QueryAccessDenied({-1:'Too many messages. Please try again later.',
                 -2:'Please wait before repeating the same message.',-3:'Request ID identifies another message.',
                 -4:'Give that poke a moment before sending another.'}[result])
@@ -101,6 +114,8 @@ class EphemeralService:
             host = _ProjectionHost(None, None)
             game = rebuild_hosted_game(host, stored.checkpoint, receipt_snapshot=stored.receipt_snapshot).game
             if game.room_id != target.room_id or game.ended or game.match_id != request.match_id:
+                if request.command != 'send-chat' and game.room_id == target.room_id:
+                    raise PokeConflict('This match is closed.')
                 raise QueryAccessDenied('This table conversation is closed.')
             seats = {u:game.flush_seats[u] if game.game_type=='flush' else i+1
                 for i,u in enumerate(game.table.seats(game)) if u is not None and u not in game.departed}
@@ -115,11 +130,8 @@ class EphemeralService:
             await require_posting(c, actor, text=getattr(value,'text',None), lock=False)
             recipient = None
             if not chat:
-                if request.expected_revision != stored.checkpoint['data']['table_revision']:
-                    raise QueryAccessDenied('The table changed. Reopen it before sending a poke.')
-                recipient = next((u for u,seat in seats.items() if seat==value.recipient_player_id),None)
-                if value.recipient_player_id is not None and (recipient is None or recipient==actor):
-                    raise ValueError('Choose another occupied seat.')
+                recipient = resolve_recipient(value, seats, actor, request.expected_revision,
+                                              stored.checkpoint['data']['table_revision'])
                 if recipient:
                     from app.player_blocks.service import require_contact
                     await require_contact(c,actor,recipient)

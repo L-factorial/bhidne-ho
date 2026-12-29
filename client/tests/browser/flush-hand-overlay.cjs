@@ -22,11 +22,14 @@ const { fixture } = require('./game-stats.cjs');
       assert.ok(dock.y < before.viewport.y+before.viewport.height, 'expanded hand overlays the play area');
       assert.ok(dock.y+dock.height <= (await page.getByTestId('flush-main-column').boundingBox()).y+
         (await page.getByTestId('flush-main-column').boundingBox()).height+1);
-      await page.getByTestId('flush-own-cards').getByRole('button', { name: 'Tap to see cards', exact: true }).click();
+      const own=page.getByTestId('flush-own-cards');
+      // The fixture is already seen. Hide and reveal before checking persistence.
+      await own.getByRole('button',{name:'Hide cards',exact:true}).click();
+      await own.getByRole('button',{name:'Tap to see cards',exact:true}).click();
       await expanded.click(); await collapsed.waitFor();
       assert.deepEqual(await geometry(), before);
       await collapsed.click(); await expanded.waitFor();
-      assert.ok(await page.getByRole('button', { name: 'Hide cards', exact: true }).isVisible(), 'local card reveal survives collapse');
+      assert.ok(await own.getByRole('button', { name: 'Hide cards', exact: true }).isVisible(), 'local card reveal survives collapse');
       await page.getByTestId('game-stats-toggle').click();
       await page.getByTestId('game-stats-overlay').waitFor(); await collapsed.waitFor();
       assert.deepEqual(await geometry(), before, 'summary must use the unchanged play area');

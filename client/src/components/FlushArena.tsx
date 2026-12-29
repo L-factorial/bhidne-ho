@@ -66,11 +66,12 @@ export function FlushArena({ snapshot, height = 370, centerControl }: { snapshot
   height = Math.max(height - 8, minimumHeight + (players.length >= 5 ? 160 : 0));
   const displayedPending=liveEffects.active&&liveEffects.ready?pending:[];
   const current = displayedPending[0];
+  const potLabel = ui('flush.pot')+' = '+potBeforeFlights(pub?.pot||0,displayedPending);
   const index = current ? players.findIndex(p => p.player_id === current.player_id) : -1;
   return <View style={[s.arena, { height }]} onLayout={e => setWidth(e.nativeEvent.layout.width)} testID="flush-arena">
     <View pointerEvents="none" style={{ position: 'absolute', top: 12, bottom: 12, left: 4, right: 4 }}><TableSurface game="flush" /></View>
     {!centerControl && <View onLayout={event=>{const height=event.nativeEvent.layout.height;setCenterHeight(current=>Math.max(current,Math.ceil(height)));}} style={[s.pot,{left:width/2-44,top:height/2+rowHeight/2-38-centerHeight/2}]}>
-      <Text testID="flush-pot" numberOfLines={1} adjustsFontSizeToFit style={s.potValue}>{ui('flush.pot')} = {potBeforeFlights(pub?.pot||0,displayedPending)}</Text>
+      <Text testID="flush-pot" style={[s.potValue,{textAlign:'center',fontSize:Math.max(13,Math.min(20,Math.floor(135/potLabel.length)))}]}>{potLabel}</Text>
       <Text testID="flush-round" style={s.roundValue}>{ui('flush.round_number',{number:pub?.round_number || 0})}</Text>
       <Text testID="flush-seen-bet" style={s.seenValue}>{ui('flush.seen_bet')} = {pub?.current_seen_bet||0}</Text>
       <Text testID="flush-blind-bet" style={s.blindValue}>{ui('flush.blind_bet')} = {pub?.current_blind_bet||0}</Text>

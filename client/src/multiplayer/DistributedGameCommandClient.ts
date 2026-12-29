@@ -46,7 +46,7 @@ export class DistributedGameCommandClient<T extends GameSnapshot> {
     this.review = captureReview(snapshot,command); this.reviewRetries = 0;
     return true;
   }
-  async refresh(signal: AbortSignal): Promise<{snapshot:T;error:string}> {
+  async refresh(signal: AbortSignal, invalidate=false): Promise<{snapshot:T;error:string}> {
     const generation = this.generation, commandId = this.unobserved;
     // Resolve the captured original command even if the current screen has moved
     // to another table/round. Never resend it against the newly selected game.
@@ -76,7 +76,7 @@ export class DistributedGameCommandClient<T extends GameSnapshot> {
         && (this.observed?.match_id!==this.commands.request?.body.match_id || (this.observed?.game?.revision??-1)<revision))await pause(signal);
     }
     const snapshot = receipt?.status==='accepted' && revision!=null && this.observed?.match_id===this.commands.request?.body.match_id
-      && (this.observed?.game?.revision ?? -1)>=revision ? this.observed! : await this.read(signal,!!commandId || this.commands.pending);
+      && (this.observed?.game?.revision ?? -1)>=revision ? this.observed! : await this.read(signal,invalidate || !!commandId || this.commands.pending);
     if (signal.aborted) throw Error('Game refresh aborted.');
     if (generation !== this.generation) throw Error('Game changed during refresh.');
     const silentBetConflict = receipt?.status === 'rejected'

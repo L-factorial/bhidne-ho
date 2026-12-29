@@ -56,8 +56,9 @@ async def action(host, game, command, payload=None, user=None):
             seat = state.config.player_ids[state.current_seat]
             user = (next(u for u, n in game.flush_seats.items() if str(n) == seat)
                     if game.game_type == 'flush' else game.users[int(seat) - 1])
-    await host.action('room', user, GameAction(match_id=game.match_id, command_id=uuid4().hex,
+    result = await host.action('room', user, GameAction(match_id=game.match_id, command_id=uuid4().hex,
         expected_revision=state.revision, command=command, payload=payload or {}))
+    assert result['action_ack']['status'] == 'accepted', result['action_ack']
 
 
 def engine_state(game):
@@ -343,17 +344,17 @@ async def test_legacy_prepaid_side_show_recovers_without_charging_twice():
         await action(host, game, 'SKIP_CUT')
         for _ in range(3):
             await action(host, game, 'SEE_CARDS')
-            await action(host, game, 'BET', {'amount': 20})
+            await action(host, game, 'BET', {'amount': 2})
         await action(host, game, 'REQUEST_SIDE_SHOW')
         record = capture_checkpoint(game, table_revision=2)
         state = record['data']['engine']['state']
         request = state['pending_side_show']
         requester, target = request['requester_id'], request['target_id']
         request.pop('accepted'); request.pop('prepaid')
-        state['pot'] += 20
+        state['pot'] += 2
         player = next(p for p in state['players'] if p['player_id'] == requester)
-        player['total_contribution'] += 20; player['turn_bet_count'] += 1
-        next(e for e in state['history'] if e['kind'] == 'SIDE_SHOW_REQUESTED')['amount'] = 20
+        player['total_contribution'] += 2; player['turn_bet_count'] += 1
+        next(e for e in state['history'] if e['kind'] == 'SIDE_SHOW_REQUESTED')['amount'] = 2
         decoded = decode_checkpoint(resign(record))
         recovered = FlushGameEngine.__new__(FlushGameEngine)
         recovered._state = decoded.engine_state
@@ -376,7 +377,7 @@ async def test_accepted_side_show_checkpoint_restores_the_requesters_reveal_turn
             await action(host, game, command)
         for _ in range(3):
             await action(host, game, 'SEE_CARDS')
-            await action(host, game, 'BET', {'amount': 20})
+            await action(host, game, 'BET', {'amount': 2})
         await action(host, game, 'REQUEST_SIDE_SHOW')
         await action(host, game, 'ACCEPT_SIDE_SHOW')
         before = engine_state(game)

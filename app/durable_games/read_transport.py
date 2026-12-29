@@ -1,5 +1,7 @@
 """Authorized view and stream bootstrap facade for the opt-in transport."""
 
+from psycopg.errors import SerializationFailure
+
 from .telemetry import observe
 from .chat import ChatHistory, authorize_chat
 from .checkpoint_store import user_uuid
@@ -23,8 +25,21 @@ class DistributedReads:
     async def open(self, actor, target):
         """Explicit POST: create an empty authorized lane, not game state/work."""
         target = LaneTarget.model_validate(target)
+        for attempt in range(3):
+            try:
+                return await self._open_once(actor, target)
+            except SerializationFailure:
+                # Two members may create the first chat lane concurrently.
+                # Recheck authorization in a fresh snapshot before retrying.
+                if target.kind != 'room_chat' or attempt == 2:
+                    raise
+
+    async def _open_once(self, actor, target):
         async with self.pool.connection() as connection:
             async with connection.transaction():
+                if target.kind == 'room_chat':
+                    # Chat authorization loads the table and engine separately.
+                    await connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
                 if target.kind == 'lobby':
                     if not await (await connection.execute('SELECT 1 FROM users WHERE id=%s', (user_uuid(actor),))).fetchone():
                         raise QueryAccessDenied('Authentication required.')

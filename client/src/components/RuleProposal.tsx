@@ -19,23 +19,36 @@ export function RuleProposal({ proposal, busy, vote, userId, error }: { proposal
   useUiLanguage();
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
-  const blocking = false;
+  // Current settings are saved immediately. Only older, unresolved proposals
+  // require votes before the table can start.
+  const pending=proposal.status==='PENDING';
+  const eligible=pending && proposal.can_vote && proposal.voters.includes(userId) && !proposal.accepted.includes(userId);
+  const waiting=pending && proposal.accepted.includes(userId);
+  const status=proposal.status==='ACCEPTED'?ui('common.config_updated')
+    : pending?ui('rooms.waiting_for_rule_approval')
+    : ui(proposal.status==='REJECTED'?'common.rule_rejected':'common.rule_cancelled');
   const old = Object.fromEntries(flatten(proposal.previous));
   const changes = flatten(proposal.proposed).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(old[key]));
   return <View style={{ padding: 10, backgroundColor: colors.surface }}>
     <Pressable accessibilityRole="button" accessibilityLabel={ui("rooms.review_rule_change")} onPress={() => setOpen(true)}>
-      <Text accessibilityLiveRegion="polite" style={{ color: colors.accent }}>{ui('common.config_updated')}</Text>
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.accent }}>{status}</Text>
     </Pressable>
-    <Modal transparent visible={blocking || open} onRequestClose={() => { if (!blocking) setOpen(false); }} animationType="fade">
+    <Modal transparent visible={eligible || open} onRequestClose={() => { if (!eligible) setOpen(false); }} animationType="fade">
       <View style={{ flex: 1, backgroundColor: colors.overlay, justifyContent: 'center', padding: 20 }}>
         <View accessibilityViewIsModal testID="rule-proposal-dialog" style={{ backgroundColor: colors.surface, padding: 20, borderRadius: 16, maxHeight: '85%', width: '100%', maxWidth: 600, alignSelf: 'center', gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 20 }}>{ui("rooms.review_rule_change")}</Text>
-          <Text style={{ color: colors.text }}>{ui('common.config_update_help')}</Text>
+          <Text style={{ color: colors.text }}>{pending?ui('rooms.rules_approval_help'):proposal.status==='ACCEPTED'?ui('common.config_update_help'):status}</Text>
           <ScrollView>{changes.map(([key, value]) => <Text key={key} style={{ color: colors.text, paddingVertical: 6 }}>{ruleFieldLabel(key)}: {show(old[key])} → {show(value)}</Text>)}</ScrollView>
-          <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>{ui('common.config_updated')}</Text>
-          {blocking && !proposal.can_vote && <Text style={{color:colors.text}}>{ui("rooms.proposal_waiting")}</Text>}
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>{status}</Text>
+          {eligible && <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+            {[false,true].map(accept=><Pressable key={String(accept)} accessibilityRole="button" disabled={busy}
+              onPress={()=>{setOpen(true);vote(accept);}} style={{minHeight:48,justifyContent:'center',paddingHorizontal:12,opacity:busy ? 0.5 : 1}}>
+              <Text style={{color:accept?colors.accent:colors.danger}}>{ui(accept?'rooms.accept_rules':'rooms.reject_rules')}</Text>
+            </Pressable>)}
+          </View>}
+          {waiting && <Text style={{color:colors.text}}>{ui("rooms.proposal_waiting")}</Text>}
           {!!error && <Text activity accessibilityRole="alert" style={{color:colors.danger}}>{uiLabel(error, 'feedback')}</Text>}
-          {!blocking && <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={{ padding: 12 }}><Text style={{ color: colors.accent }}>{ui("common.close_rule_review")}</Text></Pressable>}
+          {!eligible && <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={{ padding: 12 }}><Text style={{ color: colors.accent }}>{ui("common.close_rule_review")}</Text></Pressable>}
         </View>
       </View>
     </Modal>

@@ -26,8 +26,13 @@ const site = process.env.TEST_WEB_URL;
         if (failure === 'offline') return route.abort();
         return route.fulfill({status:failure, json:{detail:'fixture'}});
       }
+      if (path === '/distributed/public-play/accept') {
+        state={...state,status:'confirmed',confirmed:1};
+        return route.abort();
+      }
       if (path === '/distributed/public-play/leave') {
         state = {status:'idle', waiting:{}};
+        if(failure==='lost')return route.abort();
         return route.fulfill({json:state});
       }
       if (path === '/distributed/public-play') return failure === 'offline' ? route.abort() : route.fulfill({json:state});
@@ -47,7 +52,12 @@ const site = process.env.TEST_WEB_URL;
     const modal = page.getByTestId('public-nickname');
     const input = modal.getByRole('textbox');
     const limit = 'A'.repeat(20);
+    await input.click();
+    // Wait for the delayed selectTextOnFocus before testing a typed character at the end.
+    await page.waitForFunction(()=>{const el=document.activeElement;return el?.value?.length &&
+      el.selectionStart===0 && el.selectionEnd===el.value.length;});
     await input.fill(limit);
+    await input.press('End');
     await input.pressSequentially('B');
     assert.equal(await input.inputValue(), limit);
     await input.fill('');
@@ -71,6 +81,8 @@ const site = process.env.TEST_WEB_URL;
     const leave = () => page.getByRole('button',{name:'Leave queue'}).click();
     const open = game => page.getByTestId('public-'+game).getByRole('button').click();
     await leave();
+    await page.getByTestId('public-callbreak').waitFor();
+    assert.equal(await page.getByText(/Couldn’t complete that action/).count(),0);
     await open('callbreak');
     assert.equal(await input.inputValue(),'Amber Otter 67');
     await input.fill('Custom Name');
@@ -84,6 +96,12 @@ const site = process.env.TEST_WEB_URL;
     await input.fill('Himal Blue');
     await join.click();
     await page.getByText('Playing as Himal Blue').waitFor();
+    state={...state,status:'offered',offer_id:'new-offer',size:2,seconds:30};
+    await page.getByRole('button',{name:'I’m ready'}).click();
+    await page.getByText('Waiting for confirmations',{exact:true}).waitFor();
+    assert.equal(await page.getByText(/Couldn’t complete that action/).count(),0);
+    state={...state,status:'starting',can_cancel_start:true};
+    await page.getByText(/Starting/i).first().waitFor();
     await leave();
     await page.reload();
     await page.getByTestId('find-players').click();

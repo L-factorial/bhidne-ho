@@ -7,7 +7,8 @@ from app.durable_games.checkpoint_store import PostgresCheckpointStore
 from app.durable_games.checkpoints import capture_checkpoint
 from app.durable_games.delivery import GatewayDelivery
 from app.durable_games.delivery_store import PostgresDeliveryStore
-from app.durable_games.ephemeral import EphemeralService, EphemeralLimits, EphemeralNotice
+from app.durable_games.ephemeral import EphemeralService, EphemeralLimits, EphemeralNotice, PokeRateLimited, PokeUnavailable
+from app.durable_games.pokes import PokeConflict
 from app.durable_games.inbox import PostgresInboxStore, LaneTarget, InboxRequest
 from app.durable_games.queries import QueryAccessDenied
 from test_checkpoint_store import database, host_game
@@ -114,12 +115,18 @@ async def test_rate_limit_rejects_and_durable_fallback_is_independent(database):
     request=InboxRequest(command_id='message',command='send-chat',payload={'text':'Hello'})
     redis=Redis(-1);limits=EphemeralLimits(redis,pool)
     with pytest.raises(QueryAccessDenied,match='Too many'):await limits.consume(users[0],request)
+    for result in (-1, -2, -4):
+        redis.result = result
+        with pytest.raises(PokeRateLimited):
+            await limits.consume(users[0], request, poke=True)
     redis.result=2
     assert await limits.consume(users[0],request) is True
     assert redis.calls[-1][1]==2
     async def offline(*args):raise ConnectionError('offline')
     redis.eval=offline
     with pytest.raises(QueryAccessDenied,match='unavailable'):await limits.consume(users[0],request)
+    with pytest.raises(PokeUnavailable):
+        await limits.consume(users[0], request, poke=True)
     assert await limits.consume(users[0],request,durable=True) is None
 
 
@@ -143,10 +150,38 @@ async def test_real_redis_limits_share_budget_and_expire_without_sql_writes(redi
         with pytest.raises(QueryAccessDenied,match='Too many'):
             await limits.consume(users[0],request(20))
         assert not await limits.consume(users[1],request(1),poke=True)
-        with pytest.raises(QueryAccessDenied,match='poke'):
+        with pytest.raises(PokeRateLimited):
             await limits.consume(users[1],request(2),poke=True)
         for key in await redis.keys('isolated-live-test:*'):
             assert 0 < await redis.pttl(key) <= 120000
         assert (await pool.execute('SELECT count(*) FROM social_abuse_limits')).rows==[(0,)]
     finally:
         await redis.aclose()
+
+
+async def test_live_poke_checks_identity_across_revisions(database):
+    _, store, fence, users = database
+    host, game, target, service, _, signals = await setup(database)
+    try:
+        await store.save(capture_checkpoint(game, table_revision=1), expected_revision=0, fence=fence)
+        async def send(actor, seat, user, revision=0, match=game.match_id):
+            return await service.submit(actor, target, dict(
+                command_id=uuid4().hex, command='send-poke', expected_revision=revision, match_id=match,
+                payload=dict(text='Hi', recipient_player_id=seat, recipient_user_id=user)))
+
+        for seat, user in [(2, users[2]), (2, None), (1, users[0]), (9, users[1]), (None, users[1])]:
+            with pytest.raises(PokeConflict):
+                await send(users[0], seat, user)
+        with pytest.raises(PokeConflict):
+            await send(users[0], 2, users[2], revision=1)
+        with pytest.raises(PokeConflict):
+            await send(users[0], 2, users[1], match='old-match')
+        with pytest.raises(QueryAccessDenied):
+            await send(users[2], 2, users[1])
+        assert not signals.notices
+        await send(users[0], 2, users[1])
+        assert signals.notices[-1].content['payload']['recipient_id'] == users[1]
+        await send(users[0], None, None)
+        assert signals.notices[-1].content['payload']['scope'] == 'table'
+    finally:
+        await host.close()

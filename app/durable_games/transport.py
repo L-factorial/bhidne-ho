@@ -5,12 +5,13 @@ import time
 import logging
 from uuid import UUID, uuid4
 from typing import Literal
-from app.models.action import ReliableActionCommand
+from app.models.action import CommandId, ReliableActionCommand
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import Field
+from starlette.websockets import WebSocketState
 
 from app.auth.service import AuthenticationError
 from .checkpoint_store import user_uuid
@@ -19,6 +20,7 @@ from .inbox import InboxRequest, LaneTarget
 from .queries import QueryAccessDenied
 from .store import DurableGameConflict, DurableGameNotFound
 from .delivery_store import client_identity, sequence
+from .delivery import QueryError
 from .socket_session import SocketSession
 
 
@@ -94,9 +96,9 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
 
     if public_play is not None:
         @router.get('/public-play')
-        async def public_state(request: Request):
+        async def public_state(request: Request, check_command: CommandId | None = None):
             player = user_uuid(await http_actor(request))
-            return await execute(lambda: public_play.state(player))
+            return await execute(lambda: public_play.state(player, check_command=check_command))
 
         @router.get('/public-play/leaderboard')
         async def leaderboard(request: Request, game: Literal['marriage', 'callbreak', 'hatterika'],
@@ -154,6 +156,8 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
         return await execute(lambda: hosted.status(who, lane_id, command_id))
 
     if ephemeral is not None:
+        from .ephemeral import PokeConflict, PokeRateLimited, PokeUnavailable
+
         @router.post('/ephemeral')
         async def transient(request: Request):
             who = await http_actor(request)
@@ -163,7 +167,14 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
                     raw.extend(chunk)
                     if len(raw)>8192:raise HTTPException(413,'Live message exceeds limit.')
                 data=Submission.model_validate_json(bytes(raw))
-                return await ephemeral.submit(who,data.target,data.body.model_dump(mode='json'))
+                try:
+                    return await ephemeral.submit(who,data.target,data.body.model_dump(mode='json'))
+                except PokeConflict:
+                    raise HTTPException(409, 'Poke target changed.') from None
+                except PokeRateLimited:
+                    raise HTTPException(429, 'Please wait before sending another poke.') from None
+                except PokeUnavailable:
+                    raise HTTPException(503, 'Pokes temporarily unavailable.') from None
             return await execute(work)
 
     if catalog is not None:
@@ -313,12 +324,23 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
 
         @router.get('/history/{family}/{lane_id}')
         async def history(request: Request, family: str, lane_id: UUID,
-                          after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=100)):
+                          after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=100),
+                          recent: int = Query(0, ge=0, le=1000)):
             who = await http_actor(request)
             if family not in ('chat', 'social'):
                 raise HTTPException(422, 'Invalid history family.')
             reader = reads.chat if family == 'chat' else reads.social
+            if recent:
+                return await execute(lambda: reader.page(who, lane_id, after=after, recent=recent))
             return await execute(lambda: reader.page(who, lane_id, after=after, limit=limit))
+
+        @router.get('/ui/notifications')
+        async def unread_notifications(request: Request, before_at: str | None = None, before_id: UUID | None = None):
+            who = await http_actor(request)
+            if (before_at is None) != (before_id is None):
+                raise HTTPException(422, 'Supply both notification cursor fields.')
+            before = dict(at=before_at, id=str(before_id)) if before_id else None
+            return await execute(lambda: reads.social.unread_notifications(who, before=before))
 
         @router.get('/legacy/{family}')
         async def legacy(request: Request, family: str, other: str | None = None,
@@ -358,6 +380,19 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
             if room is not None and room not in alias_rooms.values():
                 await presence.detach(room_presence.pop(room))
         send_lock = asyncio.Lock()
+
+        async def close_socket(code):
+            # A concurrent delivery can discover a disconnected peer while
+            # the receive loop is still validating its last ACK.
+            try:
+                async with asyncio.timeout(3):
+                    async with send_lock:
+                        if (socket.application_state == WebSocketState.CONNECTED
+                                and socket.client_state == WebSocketState.CONNECTED):
+                            await socket.close(code=code)
+            except (WebSocketDisconnect, OSError, TimeoutError):
+                pass
+
         async def send(value):
             async with asyncio.timeout(3):
                 async with send_lock:
@@ -440,7 +475,15 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
                     if alias not in handles:
                         raise ValueError('Unknown subscription.')
                     sequence(data['scanned_sequence'])
-                    cursor = await gateway.acknowledge(handles[alias], data['scanned_sequence'])
+                    handle = handles[alias]
+                    try:
+                        cursor = await gateway.acknowledge(handle, data['scanned_sequence'])
+                    except QueryError:
+                        # The stream was revoked while this ACK waited for the send lock.
+                        # Its close callback owns cleanup. Never advance a replacement.
+                        if handles.get(alias) != handle:
+                            continue
+                        raise
                     await send({'type': 'ACKED', 'subscription_id': alias, 'scanned_sequence': data['scanned_sequence'],
                                 'cursor': cursor})
                 elif kind == 'UNSUBSCRIBE' and set(data) == {'type', 'subscription_id'}:
@@ -453,19 +496,15 @@ def create_router(*, auth, hosted, chat, social, gateway, allowed_origins, reads
         except WebSocketDisconnect:
             disconnected = True
         except asyncio.CancelledError:
-            try:
-                async with asyncio.timeout(3):
-                    await socket.close(code=session.close_code if session and session.close_code else 1012)
-            except (RuntimeError, WebSocketDisconnect, TimeoutError):
-                pass
+            await close_socket(session.close_code if session and session.close_code else 1012)
             if session is None or session.close_code is None:
                 raise
             disconnected = True
-        except (AuthenticationError, ValueError, TypeError, KeyError, QueryAccessDenied):
-            await socket.close(code=1008)
+        except (AuthenticationError, ValueError, TypeError, KeyError, QueryAccessDenied, QueryError):
+            await close_socket(1008)
             disconnected = True
         except (TimeoutError, RuntimeError):
-            await socket.close(code=1011)
+            await close_socket(1011)
             disconnected = True
         finally:
             for handle in handles.values():

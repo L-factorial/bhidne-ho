@@ -50,6 +50,7 @@ async function exerciseChat(page, label, sendLabel, listId, closeLabel, reopen) 
         const path = new URL(route.request().url()).pathname;
         if (path === '/' || path.startsWith('/_expo/') || path.startsWith('/assets/') || path === '/favicon.ico') return route.continue();
         let data = [];
+        if (path === '/me/community-rules') data = {accepted:true,version:'2026-10-01'};
         if (path === '/rooms') data = [room];
         if (path === '/rooms/room/chat') {
           if (route.request().method() === 'POST') roomHistory.push({ id: String(roomHistory.length), sender_id: 'u0', sender_name: 'Host', text: route.request().postDataJSON().text, sent_at: Date.now() });
@@ -81,8 +82,8 @@ async function exerciseChat(page, label, sendLabel, listId, closeLabel, reopen) 
         await exerciseChat(page, 'Room chat', 'Send chat message', 'room-chat-history', 'Close room panel', () => button('Room chat').click());
       }
       const card = page.getByTestId(`table-card-${snapshot.match_id}`);
-      await card.getByRole('button', { name: 'Share Table', exact: true }).click();
-      await button('Copy table code').click();
+      await card.getByRole('button', { name: /^Share Table-/ }).click();
+      await button('Copy Table code').click();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `t-room:${snapshot.match_id}`);
       assert.equal(await page.getByTestId('live-game-overlay').count(), 0, 'social view sharing does not enter gameplay');
       await button('Close table sharing').click();
@@ -94,10 +95,10 @@ async function exerciseChat(page, label, sendLabel, listId, closeLabel, reopen) 
         snapshot.your_player_id = role === 'seated' ? 1 : null;
         await page.waitForTimeout(1200);
         assert.equal(await button('Share table').count(), 0, 'sharing is hidden outside the menu');
-        assert.equal(await button('Copy table code').count(), 0);
+        assert.equal(await button('Copy Table code').count(), 0);
         await button('Table menu').click();
         await button('Share table').click();
-        await button('Copy table code').click();
+        await button('Copy Table code').click();
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `t-room:${snapshot.match_id}`);
         await button('Copy table link').click();
         const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));

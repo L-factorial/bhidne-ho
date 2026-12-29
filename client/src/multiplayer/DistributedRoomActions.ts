@@ -55,9 +55,9 @@ export class DistributedRoomActions implements RoomActions {
     const abort = new AbortController(); this.abort = abort;
     try {
       const deadline = Date.now() + this.waitMs;
-      const pause = () => new Promise<void>(resolve => {
+      const pause = (ms=200) => new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); abort.signal.removeEventListener('abort', done); resolve(); };
-        const timer = setTimeout(done, 200);
+        const timer = setTimeout(done, ms);
         abort.signal.addEventListener('abort', done, {once:true});
         if (abort.signal.aborted) done();
       });
@@ -68,9 +68,10 @@ export class DistributedRoomActions implements RoomActions {
         }
         return this.commands.reconcile(abort.signal);
       };
+      let firstEntry=this.commands.request?.body.command==='enter-room';
       let result = await reconcile();
       while (result?.status === 'pending' && Date.now() < deadline && !abort.signal.aborted) {
-        await pause(); result = await reconcile();
+        await pause(firstEntry?50:200); firstEntry=false; result = await reconcile();
       }
       if (this.disposed || abort.signal.aborted) throw Error('Room action session has changed.');
       if (!result || result.status === 'pending') throw new RoomActionPending();

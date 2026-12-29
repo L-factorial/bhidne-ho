@@ -37,6 +37,16 @@ def deltas(kind, ratings, scores, winners, forfeits, meetings):
     return changes
 
 
+def callbreak_winners(state, bots):
+    """Keep rule-based winners when eligible, otherwise rank remaining seats."""
+    eligible = [seat for seat in range(1, len(state.score_tenths) + 1) if seat not in bots]
+    winners = [seat for seat in state.winners if seat in eligible]
+    if winners or not eligible:
+        return winners
+    best = max(state.score_tenths[seat - 1] for seat in eligible)
+    return [seat for seat in eligible if state.score_tenths[seat - 1] == best]
+
+
 async def settle(db, game, humans):
     """Called while holding the match lock, in the terminal checkpoint transaction."""
     players = [user_uuid(user) for user in game.users]
@@ -51,7 +61,8 @@ async def settle(db, game, humans):
             winners = {players[int(result.winner)-1]}
         else:
             scores = dict(zip(players, game.state.score_tenths, strict=True))
-            winners = {players[i-1] for i in game.state.winners}
+            bots = {i for i, player in enumerate(players, 1) if player in forfeits}
+            winners = {players[i-1] for i in callbreak_winners(game.state, bots)}
     await record_result(db, UUID(game.match_id), game.game_type, players, scores, winners, forfeits)
 
 

@@ -1,3 +1,4 @@
+import {followsRematch} from './committedSnapshot.ts';
 import { SnapshotRefreshClock } from './SnapshotRefreshClock.ts';
 import { CoalescedRead } from './CoalescedRead.ts';
 import { DistributedScreenController } from './DistributedScreenController.ts';
@@ -371,11 +372,14 @@ export class DistributedRootRuntime {
     });
     return this.snapshotRead.load(signal,invalidate);
   }
-  async readGameView<T>(room: string, match: string | null, signal: AbortSignal, invalidate = false): Promise<T> {
+  async readGameView<T>(room: string, match: string | null, signal: AbortSignal, invalidate = false,
+    viewing:Parameters<typeof followsRematch>[0]=null): Promise<T> {
     const selected=this.selection;
-    if(match && selected?.room===room && selected.table && this.projection?.snapshot?.match_id===match) {
+    if(match && selected?.room===room && selected.table && (this.projection?.snapshot?.match_id===match ||
+        (viewing?.match_id===match && viewing.table_id===selected.table))) {
       const projection=await this.readSelectedProjection(signal,invalidate);
-      if(projection.snapshot?.match_id===match)return copy(projection.snapshot) as T;
+      if(projection.snapshot && (projection.snapshot.match_id===match ||
+          followsRematch(viewing,match,projection.snapshot)))return copy(projection.snapshot) as T;
       // Preserve the original match-addressed endpoint's 404 semantics after a rematch.
     }
     const key=JSON.stringify([room,match]);

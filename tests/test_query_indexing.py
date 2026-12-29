@@ -88,7 +88,9 @@ async def test_upgrade_preserves_directory_results_and_uses_search_indexes():
     pool = await PGlitePool.open()
     try:
         for version, sql in MIGRATIONS:
-            if version < 27:
+            # Hold back the search indexes while providing the avatar column
+            # selected by the current directory query on both sides of the test.
+            if version < 27 or version == 42:
                 await pool.execute(sql, script=True)
         await pool.execute("""INSERT INTO users(id,kind)
             SELECT md5(i::text)::uuid,'account' FROM generate_series(1,20000) i""")

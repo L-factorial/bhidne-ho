@@ -40,6 +40,7 @@ import type { CatalogRoom } from '../multiplayer/DistributedReadClient';
 import type { Json } from '../multiplayer/DurableCommandClient';
 import { visualStates, radii, useTheme } from '../theme';
 import { LiveGameTable, type RoomSnapshot } from './LiveGameTable';
+import { HostedHatterika } from './HatterikaRoom';
 import { MarriageTable } from './MarriageTable';
 import { FlushTable } from './FlushTable';
 import { TableControls } from '../components/TableControls';
@@ -241,7 +242,8 @@ export function DistributedRoomsScreen({onExit,invitation,dismissInvitation}: {o
   const back=()=>setSelected(selected?{room:selected.room,table:null}:null);
   const sendPoke=async(recipient_player_id:number|null,text:string)=>{
     if(!snapshot||!selected)throw Error(ui("common.select_table_first"));
-    await requireAccepted(pokeController.current,()=>pokeController.current?.table({...snapshot,room_id:selected.room},'send-poke',{text,recipient_player_id}));
+    const recipientId=snapshot.players?.find(p=>p.player_id===recipient_player_id)?.user_id;
+    await requireAccepted(pokeController.current,()=>pokeController.current?.table({...snapshot,room_id:selected.room},'send-poke',{text,recipient_player_id,...(recipientId?{recipient_user_id:recipientId}:{})}));
   };
   const social={connected:!!runtime,phrases:personal.phrases,save:personal.save,send:sendPoke};
   const controls=snapshot?.table&&<>
@@ -260,7 +262,20 @@ export function DistributedRoomsScreen({onExit,invitation,dismissInvitation}: {o
       {button(chatOpen?ui("common.close_chat"):ui("social.chat"),()=>{setNotificationGameId(undefined);setChatOpen(v=>!v);})}
       {chatOpen&&runtime&&<DistributedChat key={notificationChatScope} root={runtime} initialScope={notificationChatScope} view={{...snapshot,room_id:selected.room,durable_game_id:notificationGameId??snapshot.durable_game_id}}/>}
       <TableExitContext.Provider value={<RoomExitIcons snapshot={snapshot} busy={busy} act={command => void table(command)} />}>
-      {snapshot.game_type==='flush'?<FlushTable {...common} social={{...social,send:text=>sendPoke(null,text)}}
+      {snapshot.game_type==='hatterika'?<HostedHatterika key={snapshot.match_id} snapshot={snapshot} session={account}
+        roomId={selected.room} busy={busy || !runtime} error={common.error} close={back}
+        action={async(command,data)=>{await game(command,data);}}
+        control={async(suffix,data)=>{
+          const client=controller.current;
+          if(!client || !snapshot.table)return false;
+          const seat=snapshot.table.current_user;
+          const command=suffix==='/leave' ? (seat.can_leave_seat?'leave-seat':seat.can_abandon_match?'abandon':null)
+            : suffix==='/join'?'join-seat':suffix.replace(/^\/(table\/)?/,'');
+          if(!command)return false;
+          const submitted=await table(command,data);
+          return !!submitted && client.state.status==='accepted';
+        }}/>
+      :snapshot.game_type==='flush'?<FlushTable {...common} social={{...social,send:text=>sendPoke(null,text)}}
         onSave={data=>void table('flush-settings',data)} onStart={rules_revision=>start({rules_revision})} onLock={()=>void table('lock')}/>
       :snapshot.game_type==='marriage'?<MarriageTable {...common} social={social} onSave={scoring=>void table('marriage-settings',{scoring})}
         onStart={()=>start()} onTableAction={command=>void table(command)}/>

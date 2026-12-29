@@ -51,3 +51,16 @@ test('public game notifications open the recipient’s live public state',()=>{
   assert.equal(recipientMatches(target,'someone-else'),false);
  }
 });
+
+test('push taps acknowledge only a valid inbox source, never a delivery ID or pending invitation',()=>{
+ const source='12345678-1234-1234-1234-123456789abc';
+ for(const kind of ['chat','poke','settlement_requested','settlement_accepted']){
+  const target={...base,kind,match_id:kind.startsWith('settlement')?undefined:'match'};
+  const tap=pushDestination({...target,source_notification_id:source},'delivery');
+  assert.equal(tap.sourceNotificationId,source);
+  assert.equal(tap.eventId,'delivery');
+  assert.equal(pushDestination(target,source).sourceNotificationId,undefined);
+  assert.equal(pushDestination({...target,source_notification_id:'bad'},source).sourceNotificationId,undefined);
+ }
+ assert.equal(pushDestination({...base,kind:'game_invitation',source_notification_id:source},'delivery').sourceNotificationId,undefined);
+});

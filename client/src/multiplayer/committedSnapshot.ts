@@ -7,3 +7,13 @@ export function committedSnapshot<T extends Revisioned>(current:T|null,next:T):T
        (current.game?.revision??0)>(next.game?.revision??0))))return current;
   return next;
 }
+
+// Only a newer revision of the table already being viewed can replace its
+// match. An invitation targeting a different match must stay match-specific.
+type TableView = Revisioned & {match_id?:string;status?:string};
+export function followsRematch(current:TableView|null, selected:string|undefined, next:TableView){
+  return !!current?.table_id && current.status!=='ended' && !!selected && current.match_id===selected
+    && !!next.match_id && next.match_id!==selected && next.table_id===current.table_id
+    && current.table_revision!==undefined && next.table_revision!==undefined
+    && next.table_revision>current.table_revision;
+}

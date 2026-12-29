@@ -25,6 +25,11 @@ export function pushDestination(data:unknown,eventId:string):Invitation|null {
   }
   if(!actions.has(kind)&&!friends.has(kind)&&!['chat','poke','room_invitation','game_invitation','settlement_requested','settlement_accepted'].includes(kind))return null;
   const target:Invitation={roomId:'',recipientId:value.user_id as string,notificationKind:kind,eventId};
+  // The push delivery ID identifies a device alert, not the inbox row.
+  const source=value.source_notification_id;
+  if(['chat','poke','settlement_requested','settlement_accepted'].includes(kind)
+      && typeof source==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(source))
+    target.sourceNotificationId=source;
   if(friends.has(kind)||(kind==='chat'&&value.room_id==='')){
     if(typeof value.other_user_id!=='string'||!/^user-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.other_user_id)||value.match_id!==undefined)return null;
     return {...target,otherUserId:value.other_user_id,scope:kind==='chat'?'direct':undefined};

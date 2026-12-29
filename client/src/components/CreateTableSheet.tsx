@@ -14,6 +14,7 @@ import {request,apiUrl} from '../multiplayer/api';
 import {isCurrentSession,type Room,type Session} from '../multiplayer/session';
 import type {RoomActions} from '../multiplayer/RoomActions';
 import {playerError} from '../multiplayer/playerError';
+import {RoomActionRejected} from '../multiplayer/DistributedRoomActions';
 import {GameRequestError} from '../multiplayer/PendingGameAction';
 import type {InvitePlayer} from '../multiplayer/inviteSuggestions';
 import {useCreationProgress} from './CreationCards';
@@ -23,7 +24,7 @@ type Game=CreateGame;
 export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,roomActions,onClose,onHatterika,onCreated}:{
   visible?:boolean;runtime?:OriginalDistributedRuntime|null;session:Session;rooms:Room[];playerName:string;roomActions:RoomActions;onClose:()=>void;
   onHatterika:(room:Room)=>void;
-  onCreated:(room:Room,game:Game,match:string)=>void;
+  onCreated:(room:Room,game:Game,match:string,initialView?:import('../screens/LiveGameTable').RoomSnapshot)=>void;
 }){
   const {colors:c}=useTheme();
   const departure = useDismissalAction(visible, onClose);
@@ -56,22 +57,33 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
   const [unselectedInviteQuery,setUnselectedInviteQuery]=useState(false);
   const [invitees,setInvitees]=useState<InvitePlayer[]>([]);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [confirming,setConfirming]=useState(false);
   const creating=useRef(false),defaultRoom=useRef<Room|null>(null);
-  const selected=newRoomName?undefined:rooms.find(room=>room.room_id===roomId)??(!roomId?rooms[0]:undefined);
+  const selected=newRoomName?undefined:rooms.find(room=>room.room_id===roomId)
+    ??(defaultRoom.current?.room_id===roomId?defaultRoom.current:!roomId?rooms[0]:undefined);
+  function rememberRoom(created:Room){
+    // Keep the committed ID even if the lobby hasn't refreshed yet.
+    defaultRoom.current=created;
+    setRoomId(created.room_id);setNewRoomName('');setEditingRoom(false);setDropdown(false);
+  }
   const text={color:c.text,fontFamily:fonts.body},input={color:c.text,borderWidth:1,borderColor:c.border,borderRadius: radii.medium,padding:12,minHeight:48};
   async function create(inlineRoomName?:string){
     if(creating.current||pendingCreation||(editingRoom&&!inlineRoomName)||unselectedInviteQuery||rooms.length&&!selected&&!newRoomName&&!inlineRoomName)return;
     creating.current=true;setBusy(true);setError('');
+    let room=inlineRoomName?defaultRoom.current:selected??defaultRoom.current;
     try{
-      let room=inlineRoomName?defaultRoom.current:selected??defaultRoom.current;
       const name=inlineRoomName||newRoomName;
       if(runtime){
-        const identity=playerName.trim()?null:await request<InvitePlayer>('/auth/me',session);
+        const identity=room||name||playerName.trim()?null:await request<InvitePlayer>('/auth/me',session);
         const owner=playerName.trim()||identity?.display_name?.trim()||identity?.username?.trim()||ui('common.player');
-        const result=await runtime.createGame(room,name||ui('rooms.default_room',{player:owner.slice(0,50)}),{game_type:game,card_theme:cardTheme,...(game==='callbreak'?{player_count:callbreakPlayers}:{}),invitees:invitees.map(player=>player.user_id),notify_room:true});
+        const result=await runtime.createGame(room,name||ui('rooms.default_room',{player:owner.slice(0,50)}),{game_type:game,card_theme:cardTheme,...(game==='callbreak'?{player_count:callbreakPlayers}:{}),invitees:invitees.map(player=>player.user_id),notify_room:true}, (created,retrying)=>{
+          if(!isCurrentSession(apiUrl,session))return;
+          if(created && !room){room=created;rememberRoom(created);}
+          setConfirming(retrying);
+        });
         if(result && formVisible.current && isCurrentSession(apiUrl,session)) {
           departure.afterDismiss(() => {
-            if(isCurrentSession(apiUrl,session)) onCreated(result.room,game,result.matchId);
+            if(isCurrentSession(apiUrl,session)) onCreated(result.room,game,result.matchId,result.initialView);
           });
         }
         return;
@@ -81,7 +93,7 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
         const owner=playerName.trim()||identity?.display_name?.trim()||identity?.username?.trim();
         if(!owner)throw new Error(ui('rooms.create_failed'));
         if(!isCurrentSession(apiUrl,session))return;
-        room=await roomActions.create(session,{name:name||ui('rooms.default_room',{player:owner.slice(0,50)}),visibility:'public',invitees:[]});defaultRoom.current=room;
+        room=await roomActions.create(session,{name:name||ui('rooms.default_room',{player:owner.slice(0,50)}),visibility:'public',invitees:[]});rememberRoom(room);
       }
       if(!isCurrentSession(apiUrl,session))return;
       if(hatterika){
@@ -100,14 +112,21 @@ export function CreateTableSheet({visible=true,runtime,session,rooms,playerName,
     }catch(error){
       if(runtime&&error instanceof GameRequestError&&error.detail?.code==='PLAYER_ALREADY_AT_TABLE'){
         setError('');if(formVisible.current)onClose();
-      }else setError(playerError(error,ui('rooms.create_failed')));
+      }else {
+        const fallback=!room ? ui('feedback.could_not_create_room')
+          : error instanceof RoomActionRejected ? ui('feedback.could_not_enter_the_room') : ui('rooms.create_failed');
+        const message=playerError(error,fallback);
+        setError(message===ui('feedback.action_unavailable') ? fallback : message);
+      }
     }
-    finally{creating.current=false;setBusy(false);}
+    finally{creating.current=false;setBusy(false);setConfirming(false);}
   }
   const [inviteSuggestionsExpanded,setInviteSuggestionsExpanded]=useState(false);
   const createDisabled=busy||pendingCreation||unselectedInviteQuery||(editingRoom?!roomDraft.trim():(rooms.length>0&&!selected&&!newRoomName));
   return <RoomSheet visible={visible} onDismiss={departure.onDismiss} scrollEnabled={((hatterika && !runtime) || !dropdown) && !cardThemeExpanded && !inviteSuggestionsExpanded} presentation="dialog" testID="create-game-table" title={ui('rooms.create_table')} closeLabel={ui('rooms.close_create_table')} onClose={onClose}
-    footer={<View testID="create-game-footer" style={{padding:16,paddingTop:12,borderTopWidth:1,borderColor:c.tableTrim,backgroundColor:c.tableHeader,gap:8,flexShrink:0}}>{!!error&&<Text activity accessibilityRole="alert" style={{color:c.danger}}>{error}</Text>}<Pressable accessibilityRole="button" accessibilityLabel={actionLabel} disabled={createDisabled} accessibilityState={{disabled:createDisabled}}
+    footer={<View testID="create-game-footer" style={{padding:16,paddingTop:12,borderTopWidth:1,borderColor:c.tableTrim,backgroundColor:c.tableHeader,gap:8,flexShrink:0}}>
+      {confirming&&<Text activity accessibilityLiveRegion="polite" style={{color:c.text}}>{ui('feedback.waiting_for_the_server_to_confirm_your_action')}</Text>}
+      {!!error&&<Text activity accessibilityRole="alert" style={{color:c.danger}}>{error}</Text>}<Pressable accessibilityRole="button" accessibilityLabel={actionLabel} disabled={createDisabled} accessibilityState={{disabled:createDisabled}}
       onPress={()=>editingRoom?confirmRoom():void create()} style={{minHeight:56,borderRadius: radii.medium,alignItems:'center',justifyContent:'center',backgroundColor:c.primary,borderWidth:2,borderColor:c.onPrimary,opacity:createDisabled?visualStates.disabledOpacity:1,flexDirection:'row',gap:10}}><Ionicons name="add-circle-outline" size={22} color={c.onPrimary}/><Text activity style={{color:c.onPrimary,fontFamily:fonts.medium,fontSize:16}}>{busy?ui('social.sending'):actionLabel}</Text></Pressable></View>}>
     <View style={{padding:16,gap:14}}>
       {reserved && <Pressable accessibilityRole="button" disabled={busy} style={{minHeight:48,justifyContent:'center'}}

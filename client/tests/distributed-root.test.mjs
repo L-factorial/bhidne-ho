@@ -220,3 +220,26 @@ test('pushed selected-table preview stays current without replacing other room t
  assert.equal(f.root.cachedGameView('r','m').can_end_table,true);
  assert.equal(f.roomReads(),reads);
 });
+
+test('a non-host follows a newer match only on their selected table',async t=>{
+ const {followsRematch}=await import('../src/multiplayer/committedSnapshot.ts');
+ let next=false;
+ const f=setup({roomRead:view=>{
+   if(next)Object.assign(view.snapshot,{table_revision:3,match_id:'new',durable_game_id:'new-game',game:{revision:0}});
+   return view;
+ }});
+ t.after(()=>{f.root.close();f.owner.close();});
+ await f.root.select({room:'r',table:'t'});await wait(()=>f.installed.length===5);
+ const signal=new AbortController().signal;
+ const prior=await f.root.readGameView('r','m',signal,true);
+ let observed;
+ const stop=f.root.observeSnapshot(view=>{if(followsRematch(prior,'m',view.snapshot))observed=view.snapshot;});
+ next=true;
+ const latest=await f.root.readGameView('r','m',signal,true,prior);
+ stop();
+ assert.equal(latest.match_id,'new');assert.deepEqual(observed,latest);
+ assert.equal(followsRematch(latest,'new',prior),false);
+ assert.equal(followsRematch(prior,'m',{...latest,table_id:'other'}),false);
+ assert.equal(followsRematch(prior,'other',latest),false);
+ assert.equal(followsRematch({...prior,status:'ended'},'m',latest),false);
+});

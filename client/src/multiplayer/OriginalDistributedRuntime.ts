@@ -1,3 +1,4 @@
+import {canRetryRequest} from './retryingRequest.ts';
 import { OriginalUiApi } from './OriginalUiApi.ts';
 import { registerRuntimeRequests } from './RuntimeRequests.ts';
 import type { UiRequest } from './RuntimeRequests.ts';
@@ -24,7 +25,7 @@ const roomSlot = 'original-room-actions';
 export class OriginalDistributedRuntime {
   private journal:CommandJournal;
   private flowRunning=false;
-  private flowTimer?:ReturnType<typeof setTimeout>;
+  private cancelRetry?:()=>void;
   get creationFlow(){return this.closed?null:this.journal.creationFlow;}
   get creationProgressSnapshot(){
     if(this.closed)return null;
@@ -40,7 +41,12 @@ export class OriginalDistributedRuntime {
   readonly roomActions: RoomActions;
   api: OriginalUiApi | null = null;
   private unregister: (()=>void) | null = null;
-  private actions: DistributedRoomActions;
+  private roomAdapter?: DistributedRoomActions;
+  private get actions() {
+    // A confirmed command can be released just as the device locks. Bind the
+    // next slot only when needed so an interrupted read can be tried again.
+    return this.roomAdapter ??= new DistributedRoomActions(this.account,this.root.session.command(roomSlot),30000);
+  }
   private account: Session;
   private closed = false;
   private recovering: Promise<RecoveredRoomAction | null> | null = null;
@@ -57,7 +63,6 @@ export class OriginalDistributedRuntime {
       callbacks.install(lane,view);
       if(view.kind==='chat')void this.api?.deliverChat(lane,view.value).catch(error=>callbacks.error(lane,error));
     }},options);
-    this.actions = new DistributedRoomActions(this.account,this.root.session.command(roomSlot),30000);
     // Stable facade: acknowledging an observed outcome retires its slot, without
     // forcing existing screens to capture a disposed adapter.
     this.roomActions = {
@@ -87,7 +92,7 @@ export class OriginalDistributedRuntime {
   async reservedTable(room:string,match:string,signal:AbortSignal) {
     if(!this.api)throw Error('Session is unavailable.');
     const [view,preview]=await Promise.all([
-      this.api.request<import('../screens/LiveGameTable').RoomSnapshot>(`/test-games/${encodeURIComponent(room)}?match_id=${encodeURIComponent(match)}`,this.account,undefined,signal),
+      this.api.request<import('../screens/LiveGameTable').RoomSnapshot & {match_id:string}>(`/test-games/${encodeURIComponent(room)}?match_id=${encodeURIComponent(match)}`,this.account,undefined,signal),
       this.api.request<{name:string}>(`/rooms/${encodeURIComponent(room)}`,this.account,undefined,signal),
     ]);
     return {...view,room_name:preview.name};
@@ -112,48 +117,79 @@ export class OriginalDistributedRuntime {
   connectRequests(shared: UiRequest) {
     if (this.closed || this.api) throw Error('API runtime already connected or closed.');
     const api = new OriginalUiApi(this.root,this.account,shared);
-    api.onCreationResolved=notice=>{if(this.creationFlow?.room?.room_id===notice.roomId)this.finishCreationFlow();};
+    api.tableCreationId=roomId=>{
+      const flow=this.journal.creationFlowSnapshot;
+      return flow?.room?.room_id===roomId ? flow.id : undefined;
+    };
     try { this.unregister = registerRuntimeRequests(this.account,api.request,api.observeChat); this.api=api;void this.resumeCreationFlow().catch(()=>{}); }
     catch (error) { api.close(); throw error; }
   }
-  async createGame(room:Room|null,defaultName:string,payload:{[key:string]:Json}) {
-    if(this.creationFlow)throw new RoomActionPending();
+  async createGame(room:Room|null,defaultName:string,payload:{[key:string]:Json},
+    progress?: (room:Room|null, retrying:boolean)=>void) {
+    if(this.creationFlow || this.recovered || this.recovering || this.root.session.command(roomSlot).pending
+      || this.root.session.commandSnapshot('ui-table-control')?.request)throw new RoomActionPending();
     this.clearCreationFeedback('table');
-    this.journal.saveCreationFlow({id:newCommandId(),room,defaultName,payload});
-    return this.resumeCreationFlow();
+    // Owners already belong to the room. Creation still checks access on the server.
+    this.journal.saveCreationFlow({id:newCommandId(),room,defaultName,payload,
+      ...(room?.creator_id===this.account.user_id ? {entered:true} : {})});
+    return this.resumeCreationFlow(progress);
   }
-  private async resumeCreationFlow():Promise<{room:Room;gameType:string;matchId:string}|null> {
-    if(this.flowRunning||!this.api||this.closed||!this.creationFlow)return null;
+  private async resumeCreationFlow(progress?: (room:Room|null, retrying:boolean)=>void) {
+    if(this.flowRunning || !this.api || this.closed)return null;
     this.flowRunning=true;
     try {
-      let flow=this.creationFlow!;
-      let room=flow.room as Room|null;
-      if(!room){
-        room=await this.actions.create(this.account,{name:flow.defaultName,visibility:'public',invitees:[]});
-        flow={...flow,room};this.journal.saveCreationFlow(flow);
-        if(this.roomCommandId)this.acknowledgeRoomAction(this.roomCommandId);
+      while(!this.closed) {
+        let flow=this.journal.creationFlowSnapshot;
+        if(!flow)return null;
+        let room=flow.room as Room|null;
+        const creatingRoom=!room;
+        try {
+          this.journal.check();
+          if(!room){
+            room=await this.actions.create(this.account,{name:flow.defaultName,visibility:'public',invitees:[]});
+            // The catalog transaction also adds the creator to room_memberships.
+            flow={...flow,room,entered:true};
+            this.journal.saveCreationFlow(flow);
+            progress?.(room,false);
+          }
+          // A restart may leave a confirmed room command between save and release.
+          const saved=this.root.session.command(roomSlot).request;
+          if(saved && (saved.body.command==='create-room' ||
+            (flow.entered && saved.body.command==='enter-room' && saved.target.room_id===room.room_id))){
+            await this.actions.recover(this.account);
+            this.acknowledgeRoomAction(saved.body.command_id);
+          }
+          if(!flow.entered){
+            await this.actions.enter(this.account,room.room_id);
+            this.journal.saveCreationFlow({...flow,entered:true});
+            if(this.roomCommandId)this.acknowledgeRoomAction(this.roomCommandId);
+          }
+          const result=await this.api.request<import('../screens/LiveGameTable').RoomSnapshot & {match_id:string}>(`/test-games/${encodeURIComponent(room.room_id)}`,this.account,{...flow.payload,newlyCreatedRoom:creatingRoom});
+          if(this.closed)return null;
+          this.finishCreationFlow();
+          return {room,gameType:String(flow.payload.game_type),matchId:result.match_id,initialView:result};
+        } catch(error) {
+          if(this.closed)return null;
+          if(error instanceof GameRequestError || error instanceof RoomActionRejected || !canRetryRequest(error)){
+            if(!this.roomCommandId){this.roomAdapter?.dispose();this.roomAdapter=undefined;}
+            const table=this.root.session.commandSnapshot('ui-table-control');
+            if(table?.request?.body.command_id===flow.id && table.latest?.status==='accepted')
+              this.root.session.releaseCommand('ui-table-control');
+            if(error instanceof RoomActionRejected && this.roomCommandId)this.acknowledgeRoomAction(this.roomCommandId);
+            this.recordCreationFeedback({id:flow.id,kind:'table',roomId:room?.room_id,error:error instanceof Error?error.message:String(error),context:error instanceof GameRequestError || error instanceof RoomActionRejected?error.detail:undefined});
+            this.finishCreationFlow();
+            throw error;
+          }
+          // Keep the original caller attached while the journal resolves a lost response.
+          progress?.(room,true);
+          await new Promise<void>(resolve=>{
+            const timer=setTimeout(resolve,1500);
+            this.cancelRetry=()=>{clearTimeout(timer);resolve();};
+          });
+          this.cancelRetry=undefined;
+        }
       }
-      if(this.root.session.command(roomSlot).request?.body.command==='create-room'){
-        await this.actions.recover(this.account);
-        if(this.roomCommandId)this.acknowledgeRoomAction(this.roomCommandId);
-      }
-      await this.actions.enter(this.account,room.room_id);
-      if(this.roomCommandId)this.acknowledgeRoomAction(this.roomCommandId);
-      if(!this.creationFlow)return null;
-      const result=await this.api.request<{match_id:string}>(`/test-games/${encodeURIComponent(room.room_id)}`,this.account,flow.payload);
-      if(this.closed)return null;
-      this.finishCreationFlow();
-      return {room,gameType:String(flow.payload.game_type),matchId:result.match_id};
-    } catch(error) {
-      if(this.closed)return null;
-      const flow=this.creationFlow;
-      if(error instanceof GameRequestError||error instanceof RoomActionRejected){
-        if(flow)this.recordCreationFeedback({id:flow.id,kind:'table',roomId:flow.room?.room_id,error:(error as Error).message,context:error instanceof GameRequestError?error.detail:undefined});
-        this.finishCreationFlow();
-        throw error;
-      }
-      if(this.creationFlow)this.flowTimer=setTimeout(()=>void this.resumeCreationFlow().catch(()=>{}),1500);
-      throw error;
+      return null;
     } finally {this.flowRunning=false;}
   }
   private availableActions() {
@@ -161,11 +197,13 @@ export class OriginalDistributedRuntime {
     if (this.creationFlow || this.recovered || this.recovering) throw new RoomActionPending();
     return this.actions;
   }
-  get roomCommandId() { return this.root.session.command(roomSlot).request?.body.command_id ?? null; }
+  get roomCommandId() { return this.root.session.commandSnapshot(roomSlot)?.request?.body.command_id ?? null; }
+  get creationInProgress() { return !!this.journal.creationFlowSnapshot; }
   recoverRoomAction(): Promise<RecoveredRoomAction | null> {
     if (this.closed) return Promise.reject(Error('Authenticated runtime closed.'));
     if (this.recovered) return Promise.resolve(structuredClone(this.recovered));
     if (this.recovering) return this.recovering;
+    if (!this.roomCommandId) return Promise.resolve(null);
     this.recovering = this.actions.recover(this.account).then(result => {
       if (this.closed) throw Error('Authenticated runtime closed.');
       this.recovered = result;
@@ -182,15 +220,15 @@ export class OriginalDistributedRuntime {
       throw Error('Room action is not confirmed.');
     }
     if (!this.root.session.releaseCommand(roomSlot)) throw Error('Room action is not confirmed.');
-    this.actions.dispose();
-    this.actions = new DistributedRoomActions(this.account,this.root.session.command(roomSlot),30000);
+    this.roomAdapter?.dispose();
+    this.roomAdapter = undefined;
     this.recovered = null;
   }
   close() {
     if (this.closed) return;
-    this.closed = true;clearTimeout(this.flowTimer);
+    this.closed = true;this.cancelRetry?.();
     this.unregister?.(); this.api?.close(); this.api=null;
-    this.actions.dispose(); this.root.close(); this.recovered = null;
+    this.roomAdapter?.dispose(); this.root.close(); this.recovered = null;
   }
 }
 

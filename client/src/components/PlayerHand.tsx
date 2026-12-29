@@ -1,4 +1,5 @@
 import {gameControlStyle as gameButtonStyle,gameControlText} from '../gameControls';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {ActivityLine} from './ActivityLine';
 import {AppText as Text} from './AppText';
 import {ui} from '../i18n/copy.ts';
@@ -23,6 +24,7 @@ export function PlayerHand({hand,legalCards,canPlay,onPlay,view='grid',onViewCha
   useUiLanguage();
   const {colors}=useTheme(),styles=useThemedStyles(createStyles);
   const {height}=useWindowDimensions();
+  const insets=useSafeAreaInsets();
   const [width,setWidth]=useState(280);
   const [arrangement,setArrangement]=useState<'personal'|'auto'>('auto');
   const [manual,setManual]=useState<{dealKey:string;cards:string[]}>({dealKey,cards:[]});
@@ -67,7 +69,7 @@ export function PlayerHand({hand,legalCards,canPlay,onPlay,view='grid',onViewCha
     const target=cardDropTarget(bounds,source,x,y);
     if(target){setChosen(null);setManual({dealKey,cards:insertHandCardBefore(cards,source,target)});setArrangement('personal');}
   }
-  const layout=callBreakCardArea(width,height,hand.length);
+  const layout=callBreakCardArea(width,height-insets.top-insets.bottom,hand.length);
   const displayGrid=view==='grid';
   const button=(label:string,onPress:()=>void,disabled=false,primary=false,accessibilityLabel=label,loading=false)=><Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.option,gameButtonStyle(colors,primary?'primary':'secondary',false,disabled),disabled&&{opacity:visualStates.disabledOpacity}]}><>{loading?<ActivityLine/>:<Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label,{color:gameControlText(primary?'primary':'secondary',disabled)}]}>{label}</Text>}</></Pressable>;
   return <View testID="player-hand" onLayout={event=>setWidth(event.nativeEvent.layout.width)} style={{gap:6}}>

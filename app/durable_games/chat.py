@@ -205,16 +205,25 @@ class ChatHistory:
         self.pool, self.checkpoints = pool, PostgresCheckpointStore(pool)
 
     @observe('read.chat')
-    async def page(self, actor, lane_id, *, after=0, limit=100):
+    async def page(self, actor, lane_id, *, after=0, limit=100, recent=0):
         sequence(after)
         bound(limit)
+        # The latest window is a snapshot. Forward pages keep their original cursor contract.
+        if recent:
+            bound(recent, maximum=1000)
+            limit = recent
+        order = ' ORDER BY sequence DESC LIMIT %s' if recent else ' ORDER BY sequence LIMIT %s'
+        count = limit if recent else limit + 1
         async with self.pool.connection() as connection:
             async with connection.transaction():
                 await connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
                 target, _, _ = await self._target(connection, lane_id)
                 await authorize_chat(connection, target, actor, checkpoints=self.checkpoints)
                 rows = await (await connection.execute('''SELECT id,sequence,sender_id,text,sent_at,command_id FROM room_chat_messages
-                    WHERE lane_id=%s AND sequence>%s AND NOT social_blocked(%s,sender_id) ORDER BY sequence LIMIT %s''', (lane_id,after,user_uuid(actor),limit+1))).fetchall()
+                    WHERE lane_id=%s AND sequence>%s AND NOT social_blocked(%s,sender_id)''' + order,
+                    (lane_id,after,user_uuid(actor),count))).fetchall()
+                if recent:
+                    rows = rows[::-1]
                 from app.moderation.visibility import redact_messages
                 items=[dict(id=str(r[0]),sequence=r[1],sender_id=f'user-{r[2]}',text=r[3],sent_at=r[4].isoformat(),command_id=r[5] if f'user-{r[2]}' == actor else None) for r in rows[:limit]]
                 return dict(items=await redact_messages(connection,'chat',items),next_sequence=rows[limit-1][1] if len(rows)>limit else None)

@@ -10,10 +10,10 @@ const signal=()=>new AbortController().signal;
 const view={room_id:'r',table_id:'t',match_id:'m',table_revision:7,durable_game_id:'g',game:{revision:4},status:'waiting',
  game_type:'marriage',table:{phase:'OPEN',current_user:{can_leave_seat:true,can_abandon_match:false,is_in_active_match:false}}};
 function receipt(r,status='accepted') {const command_id=r.body.command_id;return {lane_id:'lane',command_id,sequence:1,status,
- status_reference:{lane_id:'lane',command_id},outcome:{command_id,status,...(r.body.command==='create-table'?{table_id:'t',match_id:'m'}:{})}};}
-function setup(submit) {
+ status_reference:{lane_id:'lane',command_id},outcome:{command_id,status,...(r.body.command==='create-table'?{table_id:'t',match_id:'m'}:r.body.command==='next-match'?{table_id:'t',match_id:'next'}:{})}};}
+function setup(submit,status=async()=>assert.fail()) {
  const sent=[],shared=[],slots=new Map();
- const root={session:{command(slot){if(!slots.has(slot))slots.set(slot,new DurableCommandClient({submit:async r=>{sent.push(r);return submit?submit(r):receipt(r);},status:async()=>assert.fail()}));return slots.get(slot);},releaseCommand(slot){slots.get(slot)?.close();return slots.delete(slot);}},
+ const root={session:{commandSnapshot(slot){return slots.get(slot)??null;},command(slot){if(!slots.has(slot))slots.set(slot,new DurableCommandClient({submit:async r=>{sent.push(r);return submit?submit(r):receipt(r);},status}));return slots.get(slot);},releaseCommand(slot){slots.get(slot)?.close();return slots.delete(slot);}},
  reads:{gameView:async()=>structuredClone(view),lobby:async()=>['lobby'],activity:async k=>[k],preview:async()=>({room_id:'r'}),memberProfiles:async()=>[],ledger:async()=>({})}};
  root.readGameView=(...args)=>root.reads.gameView(...args);
  root.targetForLane=()=>null;
@@ -29,6 +29,7 @@ test('authenticated request routing fails closed for unconnected and stale-accou
 });
 test('original table controls map to table revisions while next deal uses engine revision',async()=>{
  const f=setup();
+ f.root.reads.gameView=async(room,match)=>({...view,match_id:match});
  for(const suffix of ['join','table/lock','start','end','table/next-match','next-deal','leave'])await f.api.request('/test-games/r/'+suffix,account,{match_id:'m'});
  assert.deepEqual(f.sent.map(r=>r.body.command),['join-seat','lock','start','end','next-match','NEXT_DEAL','leave-seat']);
  assert.equal(f.sent[0].body.expected_revision,7);assert.equal(f.sent[5].body.expected_revision,4);
@@ -424,4 +425,313 @@ test('private Hatterika table and social requests use the shared authenticated A
   assert.equal(sharedPlatformPath('/hatterika/room-1?social_tag=abc'), true);
   assert.equal(sharedPlatformPath('/hatterika/room-1/social', { event: { kind: 'chat' } }), true);
   assert.equal(sharedPlatformPath('/hatterika/room-1/social/other'), false);
+});
+
+test('overlapping notification acknowledgements wait for the shared slot and skip cancelled polls',async()=>{
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const f=setup(async r=>{await gate;return receipt(r);});
+ const read=(id,signal)=>f.api.request('/notifications/read',account,{ids:[id]},signal);
+ const controller=new AbortController();
+ const first=read('a'), cancelled=read('b',controller.signal), last=read('c');
+ const done=Promise.all([first,assert.rejects(cancelled,/cancelled/),last]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.sent.length,1);
+ controller.abort();release();await done;
+ assert.deepEqual(f.sent.map(r=>r.body.payload.ids),[['a'],['c']]);
+});
+test('an ambiguous notification reply reuses its command and only submits additional IDs afterwards',async()=>{
+ let lost=true;
+ const f=setup(r=>{if(lost){lost=false;throw Error('offline');}return receipt(r);});
+ await assert.rejects(f.api.request('/notifications/read',account,{ids:['a']}));
+ await f.api.request('/notifications/read',account,{ids:['a','b']});
+ assert.deepEqual(f.sent.map(r=>r.body.payload.ids),[['a'],['a'],['b']]);
+ assert.equal(f.sent[0].body.command_id,f.sent[1].body.command_id);
+});
+test('a new bell action waits for notification recovery after restart',async()=>{
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const f=setup(async r=>{await gate;return receipt(r);});
+ f.root.session.command('ui-notifications').begin({kind:'recipient',recipient_id:account.user_id.slice(5)},
+   {command:'read-notifications',payload:{ids:['old']}});
+ const restored=new OriginalUiApi(f.root,account,async()=>({}));
+ try{
+   restored.recover(()=>{});
+   const next=restored.request('/notifications/read',account,{ids:['new']});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(f.sent.length,1);
+   release();await next;
+   assert.deepEqual(f.sent.map(r=>r.body.payload.ids),[['old'],['new']]);
+ }finally{restored.close();f.api.close();}
+});
+
+test('a matching join view skips only the pre-seat read and never enters the payload',async()=>{
+ for(const game_type of ['flush','marriage','callbreak','hatterika']){
+   const f=setup();
+   let reads=0;
+   f.root.readGameView=async()=>{
+     assert.equal(f.sent.length,1);
+     reads++;
+     return {...view,game_type,table_revision:8};
+   };
+   const result=await f.api.request('/test-games/r/join',account,{match_id:'m',joinView:{
+     room_id:'r',table_id:'t',match_id:'m',table_revision:7,
+   }});
+   assert.equal(result.table_revision,8);
+   assert.equal(reads,1);
+   assert.equal(f.sent[0].body.expected_revision,7);
+   assert.deepEqual(f.sent[0].body.payload,{});
+   assert.equal(f.sent[0].body.command,'join-seat');
+ }
+});
+test('a different match cannot redirect a seat request and a lost reply preserves the captured target',async()=>{
+ let lost=true;
+ const f=setup(r=>{if(lost){lost=false;throw Error('offline');}return receipt(r);});
+ const join=match_id=>f.api.request('/test-games/r/join',account,{match_id:'m',joinView:{
+   room_id:'r',table_id:'other',match_id,table_revision:15,
+ }});
+ await join('different');
+ assert.equal(f.sent[0].target.table_id,'t');
+ assert.equal(f.sent.length,2);
+ assert.deepEqual(f.sent[1],f.sent[0]);
+});
+
+test('a lobby invitation uses its own table and a mismatched hint must recheck the list',async()=>{
+ const f=setup();
+ const joinView={room_id:'r',table_id:'t',match_id:'m',table_revision:4,invitation_id:'i'};
+ await f.api.request('/test-games/invitations/i/accept',account,{joinView});
+ assert.deepEqual(f.sent[0].target,{kind:'table',room_id:'r',table_id:'t'});
+ assert.deepEqual(f.sent[0].body.payload,{invitation_id:'i',accept:true});
+ assert.equal(f.sent[0].body.expected_revision,4);
+ f.root.reads.tableInvitations=async()=>({items:[]});
+ await assert.rejects(f.api.request('/test-games/invitations/expired/accept',account,{joinView}),/no longer available/);
+ assert.equal(f.sent.length,1);
+});
+
+test('one invitation tap survives a lost acceptance reply without reloading the invitation list',async()=>{
+ let lost=true;
+ const f=setup(r=>{if(lost){lost=false;throw TypeError('fetch failed');}return receipt(r);});
+ const joinView={room_id:'r',table_id:'t',match_id:'m',table_revision:4,invitation_id:'i'};
+ await f.api.request('/test-games/invitations/i/accept',account,{joinView});
+ assert.equal(f.sent.length,2);
+ assert.deepEqual(f.sent[0],f.sent[1]);
+ assert.equal(f.root.session.commandSnapshot('ui-invitations'),null);
+});
+
+test('a transient board read failure after seat acceptance only repeats the read',async()=>{
+ const f=setup();
+ let reads=0;
+ f.root.readGameView=async()=>{if(++reads===1)throw new DistributedRequestError(503);return view;};
+ const result=await f.api.request('/test-games/r/join',account,{match_id:'m',joinView:view});
+ assert.equal(result.match_id,'m');
+ assert.equal(reads,2);
+ assert.equal(f.sent.length,1);
+ assert.equal(f.root.session.commandSnapshot('ui-table-control'),null);
+});
+
+test('an explicit refusal or cancellation stops join recovery',async()=>{
+ const refused=setup(()=>{throw new DistributedRequestError(403);});
+ await assert.rejects(refused.api.request('/test-games/r/join',account,{match_id:'m'}),e=>e.status===403);
+ assert.equal(refused.sent.length,1);
+ const controller=new AbortController();
+ const f=setup(()=>{throw TypeError('fetch failed');});
+ const joining=f.api.request('/test-games/r/join',account,{match_id:'m'},controller.signal);
+ await new Promise(resolve=>setImmediate(resolve));
+ controller.abort();
+ await assert.rejects(joining,/cancelled/);
+ assert.equal(f.sent.length,1);
+ assert.deepEqual(f.root.session.commandSnapshot('ui-table-control').request,f.sent[0]);
+});
+
+test('a lost status response retries the known receipt without submitting another seat command',async()=>{
+ const references=[];
+ const f=setup(r=>({...receipt(r,'pending'),outcome:null}),async reference=>{
+   references.push(reference);
+   if(references.length===1)throw new DistributedRequestError(503);
+   return receipt(f.sent[0]);
+ });
+ const result=await f.api.request('/test-games/r/join',account,{match_id:'m',joinView:view});
+ assert.equal(result.match_id,'m');
+ assert.equal(f.sent.length,1);
+ assert.equal(references.length,2);
+ assert.deepEqual(references[0],references[1]);
+});
+
+test('ledger retires a background-confirmed batch before marking the requested transfer',async()=>{
+ const f=setup(), slot=f.root.session.command('ui-ledger');
+ slot.begin({kind:'room',room_id:'r'},{command:'create-settlement',payload:{scope:'table',table_id:'t'}});
+ await slot.reconcile(signal());
+ await f.api.request('/rooms/r/ledger/settlements/b/transfers/p/mark-paid',account,{});
+ assert.deepEqual(f.sent.map(r=>r.body.command),['create-settlement','settlement-action']);
+ assert.deepEqual(f.sent[1].body.payload,{batch_id:'b',transfer_id:'p',action:'mark-paid'});
+ assert.equal(f.root.session.commandSnapshot('ui-ledger'),null);
+});
+test('lost ledger replies reuse one command ID and rejection prevents a follow-up write',async()=>{
+ let lost=true;
+ const f=setup(r=>{if(lost){lost=false;throw TypeError('lost');}return receipt(r);});
+ await f.api.request('/rooms/r/ledger/settlements',account,{table_id:'t',scope:'table'});
+ assert.equal(f.sent.length,2);
+ assert.deepEqual(f.sent[0],f.sent[1]);
+ const g=setup(r=>receipt(r,'rejected'));
+ g.root.session.command('ui-ledger').begin({kind:'room',room_id:'r'},{command:'create-settlement',payload:{scope:'table',table_id:'t'}});
+ await assert.rejects(g.api.request('/rooms/r/ledger/settlements/b/transfers/p/confirm',account,{}));
+ assert.equal(g.sent.length,1);
+});
+test('unconfirmed chats stay pinned to the recipient while other conversations send',async()=>{
+ for(const prefix of ['direct','room']){
+  const path=id=>prefix==='direct'?'/friends/user-'+id+'/messages':'/rooms/'+id+'/chat';
+  const f=setup(r=>{if(r.body.command_id==='a')throw TypeError('lost');return receipt(r);});
+  f.api.messages=async()=>[{id:'ok',command_id:'b',text:'B'}];
+  await assert.rejects(f.api.request(path('alice'),account,{text:'A',client_message_id:'a'}));
+  assert.equal((await f.api.request(path('bob'),account,{text:'B',client_message_id:'b'})).id,'ok');
+  await assert.rejects(f.api.request(path('alice'),account,{text:'A',client_message_id:'a'}));
+  assert.deepEqual(f.sent[0],f.sent[2]);
+  assert.notDeepEqual(f.sent[0].target,f.sent[1].target);
+ }
+});
+
+test('accepted seat and queue joins never fall back to another match after closure',async()=>{
+ for(const action of ['join','table/join-queue']){
+  const f=setup();
+  f.root.readGameView=async(_,match)=>{
+   assert.equal(match,'m');
+   if(f.sent.length)throw new DistributedRequestError(404);
+   return view;
+  };
+  await assert.rejects(f.api.request('/test-games/r/'+action,account,{match_id:'m'}),e=>e.status===410);
+  assert.equal(f.sent.length,1);
+  assert.equal(f.root.session.command('ui-table-control').request,null);
+ }
+});
+
+test('retry of accepted Call Break pause survives completion without leaving twice',async()=>{
+ const f=setup();let finished=false;
+ f.root.readGameView=async()=>{
+  if(!finished && f.sent.length){finished=true;throw new DistributedRequestError(503);}
+  return {...view,game_type:'callbreak',table:{phase:finished?'COMPLETED':'STARTED',
+   current_user:{can_pause_match:!finished,can_leave_seat:finished}}};
+ };
+ const leave=()=>f.api.request('/test-games/r/leave',account,{match_id:'m'});
+ await assert.rejects(leave(),e=>e.status===503);
+ assert.equal((await leave()).table.phase,'COMPLETED');
+ assert.deepEqual(f.sent.map(r=>r.body.command),['pause-seat']);
+ assert.equal(f.root.session.command('ui-table-control').request,null);
+});
+
+test('inbox isolates missing profiles and shares one lookup per actor per refresh',async()=>{
+ const f=setup(),calls=[];
+ f.root.reads.recipient=async()=>({lane_id:'inbox'});
+ f.root.reads.legacy=async()=>({items:[]});
+ f.root.reads.history=async()=>Array.from({length:102},(_,i)=>({id:String(i),kind:'chat',
+   actor_id:i<100?'user-2':i===100?'user-3':null,created_at:'2026-10-07T11:00:00Z'}));
+ const api=new OriginalUiApi(f.root,account,async path=>{
+   calls.push(path);
+   if(path.endsWith('user-2'))throw new ApiError(404,'Missing');
+   return {user_id:'user-3',display_name:'Sam'};
+ });
+ const items=await api.request('/notifications',account);
+ assert.deepEqual(calls,['/players/user-2','/players/user-3']);
+ assert.equal(items.length,102);
+ assert.deepEqual(items[0].actor,{user_id:'user-2',display_name:''});
+ assert.equal(items[100].actor.display_name,'Sam');
+ assert.equal(items[101].actor.user_id,'');
+ const expired=new OriginalUiApi(f.root,account,async()=>{throw new ApiError(401,'Expired');});
+ await assert.rejects(expired.request('/notifications',account),e=>e.status===401);
+});
+
+test('invitations, chat history and live chat tolerate missing profiles and deduplicate lookups',async()=>{
+ const {root}=setup(),calls=[],api=new OriginalUiApi(root,account,async path=>{
+   calls.push(path);if(path.endsWith('/missing'))throw new ApiError(404,'Missing');
+   return {user_id:'present',display_name:'Sam'};
+ });
+ const rows=Array.from({length:101},(_,i)=>({id:String(i),sender_id:i?'missing':'present',
+   inviter_id:i?'missing':'present',text:'hi',sent_at:'2026-01-01T00:00:00Z'}));
+ root.reads.roomInvitations=root.reads.tableInvitations=async()=>({items:rows});
+ root.reads.open=async()=>({lane_id:'lane'});
+ root.reads.history=async()=>rows;
+ root.reads.legacy=async()=>({items:[]});
+ for(const path of ['/room-invitations','/test-games/invitations','/rooms/r/chat','/friends/missing/messages']){
+   calls.length=0;
+   const items=await api.request(path,account);
+   assert.equal(items.length,101);
+   assert.equal(items[0].inviter?.display_name??items[0].sender_name,'Sam');
+   assert.equal(items[1].inviter?.display_name??items[1].sender_name,'');
+   assert.equal(calls.filter(p=>p.endsWith('/missing')).length,1);
+ }
+ calls.length=0;
+ root.targetForLane=()=>({kind:'room_chat',room_id:'r'});
+ let live;api.observeChat('/rooms/r/chat',items=>live=items);
+ await api.deliverChat('lane',rows);
+ assert.equal(live.length,101);assert.deepEqual(calls,['/players/missing']);
+ api.close();
+});
+
+test('lost table chat reply does not block another table in the same room',async()=>{
+ const f=setup();
+ f.api.messages=async target=>{
+   if(target.table_id==='t1')throw Error('history unavailable');
+   return [{command_id:'second',text:'hi'}];
+ };
+ const send=(table_id,id)=>f.api.sendMessage({kind:'table_chat',room_id:'r',table_id},'hi',signal(),id);
+ await assert.rejects(send('t1','first'),/history unavailable/);
+ assert.equal((await send('t2','second')).text,'hi');
+ await assert.rejects(send('t1','first'),/history unavailable/);
+ assert.deepEqual(f.sent.map(r=>r.body.command_id),['first','second']);
+});
+
+test('a rematch on the same chat lane delivers new messages to the current match once',async()=>{
+ const f=setup(),events=[],channel={receive:event=>events.push(event)};
+ f.api.attachSocial(channel);f.api.selectedRoom='r';
+ f.root.readGameView=async(_,match)=>({...view,match_id:match});
+ f.root.reads.open=async()=>({lane_id:'lane'});
+ const old={id:'old',sender_id:'user-b',sent_at:'2026-01-01T00:00:00Z'};
+ f.root.reads.history=async()=>[old];
+ for(const match of ['original','rematch'])await channel.transport('TABLE_CHAT_HISTORY',match,{},signal());
+ for(let i=0;i<2;i++)await f.api.deliverChat('lane',[old,{...old,id:'new'}]);
+ assert.deepEqual(events.map(e=>[e.id,e.match_id]),[['new','rematch']]);
+ f.api.close();
+});
+
+test('inbox bulk selection continues below displayed rows without loading profiles or including new arrivals',async()=>{
+ const f=setup();
+ const row=id=>({id,actor_id:'a',kind:'friend_accepted',created_at:'2026-01-01T00:00:00Z'});
+ const rows=['b','c','d'].map(row);
+ f.root.reads.inbox=async before=>{
+   const i=before?rows.findIndex(r=>r.id===before.id)+1:0;
+   return {items:[rows[i]],next_before:i+1<rows.length?{at:rows[i].created_at,id:rows[i].id}:null};
+ };
+ const first=await f.api.request('/notifications?pages=1',account);
+ assert.deepEqual(first.items.map(r=>r.id),['b']);
+ const calls=f.shared.length;
+ rows.unshift(row('a'));
+ assert.deepEqual(await f.api.request('/notifications/older?'+new URLSearchParams(first.before),account),['c','d']);
+ assert.equal(f.shared.length,calls);
+ assert.deepEqual((await f.api.request('/notifications?pages=2',account)).items.map(r=>r.id),['a','b']);
+});
+
+test('a lost rematch reply recovers the exact replacement even with multiple tables',async()=>{
+ let first;
+ const f=setup(r=>{
+   if(!first){first=r;throw Error('lost reply');}
+   assert.deepEqual(r,first);return receipt(r);
+ });
+ const reads=[];
+ f.root.reads.gameView=async(room,match)=>{
+   reads.push(match);
+   return match?{...view,match_id:match}:{...view,table_id:'another',match_id:'unrelated'};
+ };
+ const play=()=>f.api.request('/test-games/r/table/next-match',account,{match_id:'m'});
+ await assert.rejects(play(),/lost reply/);
+ assert.equal((await play()).match_id,'next');
+ assert.deepEqual(reads,['m','next']);
+});
+test('a vanished replacement never redirects a rematch to the default table',async()=>{
+ const f=setup();
+ f.root.reads.gameView=async(room,match)=>{
+   assert.ok(match);
+   if(match==='next')throw new DistributedRequestError(404);
+   return view;
+ };
+ await assert.rejects(f.api.request('/test-games/r/table/next-match',account,{match_id:'m'}),e=>e.status===410);
+ assert.equal(f.root.session.commandSnapshot('ui-table-control'),null);
 });

@@ -176,3 +176,46 @@ async def test_start_requires_four_and_rolls_back_with_failed_handoff(database):
     assert not await queue.start_ready(batch, start)
     assert await entries(pool) == []
     assert await (await pool.execute('SELECT batch FROM started')).fetchall() == [(batch,)]
+
+
+async def test_compatible_four_can_pass_incompatible_first_player(database):
+    pool, *_ = database
+    queue = CallBreakQueue(pool)
+    players = [UUID(int=i) for i in range(1, 6)]
+    for other in players[1:3]:
+        await pool.execute('INSERT INTO player_blocks(blocker_id,blocked_id) VALUES (%s,%s)',
+                           (other, players[0]))
+    for player in players:
+        await queue.join(player, uuid4())
+    group = await entries(pool)
+    assert group[0][1] is None
+    assert group[1][1] and all(row[1] == group[1][1] for row in group[1:])
+
+
+async def test_join_replay_after_cancel_cannot_requeue(database):
+    pool, *_ = database
+    queue = CallBreakQueue(pool)
+    player, request = UUID(int=1), uuid4()
+    first = await queue.join(player, request)
+    assert await queue.join(player, request) == first
+    assert await queue.leave(player, request) is None
+    assert await CallBreakQueue(pool).join(player, request) is None
+    assert await entries(pool) == []
+    fresh = await queue.join(player, uuid4())
+    assert fresh and fresh.request_id != request
+    assert await queue.leave(player, request) == fresh
+
+
+async def test_decline_at_expiry_cancels_only_the_original_offer(database):
+    pool, *_ = database
+    queue = CallBreakQueue(pool)
+    players = [UUID(int=i) for i in range(1, 5)]
+    for player in players:
+        await queue.join(player, uuid4())
+    player, _, offer, _ = (await entries(pool))[0]
+    await pool.execute('UPDATE matchmaking_searches SET deadline=now() WHERE player_id=%s', (player,))
+    await queue.tick()
+    assert await queue.respond(player, offer, accept=False) is None
+    new = await queue.join(player, uuid4())
+    assert new.offer_id and new.offer_id != offer
+    assert await queue.respond(player, offer, accept=False) == new

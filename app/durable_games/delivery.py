@@ -346,7 +346,9 @@ class GatewayDelivery:
         if stream is None:
             raise QueryError('Delivery subscription is closed.')
         async with stream.lock:
-            if self._streams.get(handle) is not stream or scanned_sequence > stream.sent:
+            if self._streams.get(handle) is not stream:
+                raise QueryError('Delivery subscription is closed.')
+            if scanned_sequence > stream.sent:
                 raise ValueError('Acknowledgement exceeds this stream delivery.')
             async with asyncio.timeout(self.timeout):
                 cursor = await self.store.acknowledge(stream.actor, stream.client_id, stream.lane_id, scanned_sequence)

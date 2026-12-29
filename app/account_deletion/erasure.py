@@ -96,7 +96,7 @@ async def erase(c, job, recovery):
     # Remove aliases before rewriting the retained checkpoint for other players.
     await c.execute('UPDATE public_matches SET nicknames=nicknames - %s::text WHERE nicknames ? %s',
                     (actor, actor))
-    for table in ('matchmaking_searches','public_participants','public_actions','public_rating_results',
+    for table in ('matchmaking_searches','matchmaking_join_requests','public_participants','public_actions','public_rating_results',
                   'public_ratings','public_rank_aliases'):
         await c.execute(sql.SQL('DELETE FROM {} WHERE player_id=%s').format(sql.Identifier(table)).as_string(),(uid,))
     queued = await (await c.execute("SELECT 1 FROM command_inbox WHERE status='pending' AND (actor_id=%s OR payload::text LIKE %s) LIMIT 1", (actor,'%'+old+'%'))).fetchone()

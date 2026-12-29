@@ -87,7 +87,7 @@ function checkGrouping(sequence) {
         assert.equal(await hand.getByRole('button', {name:'Play selected card',exact:true}).isEnabled(), true);
         await hand.getByRole('button', {name:'Select 2S',exact:true}).click();
       } else {
-        await hand.getByRole('button', {name:'Select 2S',exact:true}).click({force:true});
+        await hand.getByRole('button', {name:'Select 2S',exact:true}).click();
         assert.equal(await hand.getByRole('button', {name:'Play selected card',exact:true}).isDisabled(), true);
       }
       await hand.getByRole('button', {name:'Select 3C',exact:true}).click();

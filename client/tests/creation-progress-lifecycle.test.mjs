@@ -35,8 +35,17 @@ test('inactive/locked stops polling, queued callbacks do nothing, unlock refresh
 test('background mount waits for active',()=>{
  const f=fixture('background');try{assert.equal(f.timers.size,0);assert.equal(f.state,undefined);f.lock();f.tick();assert.equal(f.reads,0);f.unlock();f.transition('active');assert.equal(f.state.cards[0].id,'flow')}finally{f.cleanup()}
 });
-test('failed journal can be displayed without unblocking commands',()=>{
- const f=fixture();try{f.lock();assert.throws(()=>f.journal.check(),/Keychain locked/);f.unlock();assert.doesNotThrow(()=>f.tick());assert.equal(f.state.cards[0].id,'flow');assert.throws(()=>f.session.command('ui-table-control'),/Journal unavailable/)}finally{f.cleanup()}
+test('locked storage blocks commands until the next successful check, independent of display polling',()=>{
+ const f=fixture();try{f.lock();
+  assert.throws(()=>f.session.command('ui-table-control'),/temporarily unavailable/);
+  const reads=f.reads;
+  assert.doesNotThrow(()=>f.tick());
+  assert.equal(f.reads,reads);
+  assert.equal(f.state.cards[0].id,'flow');
+  f.unlock();
+  assert.doesNotThrow(()=>f.session.command('ui-table-control'));
+  assert.ok(f.reads>reads);
+ }finally{f.cleanup()}
 });
 test('closed session and runtime do not throw or retain old display state',()=>{
  const f=fixture();try{f.session.close();assert.doesNotThrow(()=>f.tick());assert.equal(f.session.commandSnapshot('ui-table-control'),null);f.runtime.closed=true;f.tick();assert.equal(f.state.cards.length,0);assert.equal(f.state.feedback.length,0)}finally{f.cleanup()}

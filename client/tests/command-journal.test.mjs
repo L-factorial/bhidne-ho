@@ -88,3 +88,68 @@ test('mismatched stored receipt cannot restore a falsely completed request',()=>
 test('journal scope must match session device identity',()=>{
  const j=new CommandJournal(memory(),'alice','phone');assert.throws(()=>j.assertDevice('laptop'),/another device/);
 });
+
+test('a read interruption before saving the receipt preserves the original command ID',async()=>{
+ const store=memory(),read=store.read,sent=[];
+ const {c,journal}=client(store,{submit:async request=>{
+   sent.push(request);
+   if(sent.length===1)store.read=()=>{throw Error('locked');};
+   return status(request);
+ }});
+ c.begin(target,body);
+ await assert.rejects(c.reconcile(),/temporarily unavailable/);
+ assert.equal(c.pending,true);
+ await assert.rejects(c.reconcile(),/temporarily unavailable/);
+ assert.equal(sent.length,1);
+ store.read=read;
+ assert.equal(c.begin(target,body),false);
+ assert.equal((await c.reconcile()).status,'accepted');
+ assert.deepEqual(sent,[sent[0],sent[0]]);
+ assert.equal(sent[1].body.command_id,'original');
+ journal.close();
+});
+
+test('after unlock, changed or missing journal bytes still permanently block this owner',()=>{
+ for(const changed of [null,'different']){
+   const store=memory(),read=store.read;
+   const {c,journal}=client(store,{});
+   c.begin(target,body);
+   store.read=()=>{throw Error('locked');};
+   assert.throws(()=>journal.check(),/temporarily unavailable/);
+   store.read=()=>changed;
+   assert.throws(()=>journal.check(),/changed outside/);
+   store.read=read;
+   assert.throws(()=>journal.check(),/Journal unavailable/);
+   journal.close();
+ }
+});
+
+test('a failed load can rebind the slot without losing or releasing pending work',()=>{
+ const store=memory(),read=store.read;
+ const first=client(store,{});
+ first.c.begin(target,body);
+ first.journal.close();
+ const journal=new CommandJournal(store,'alice','phone');
+ const interrupted=journal.bind('slot');
+ store.read=()=>{throw Error('locked');};
+ assert.throws(()=>interrupted.load(),/temporarily unavailable/);
+ store.read=read;
+ const restored=journal.bind('slot');
+ assert.equal(restored.load().request.body.command_id,'original');
+ assert.throws(()=>interrupted.check(),/released/);
+ assert.throws(()=>journal.release('slot'),/unresolved/);
+ journal.close();
+});
+
+test('a read failure after writing is ambiguous and still requires a fresh owner',()=>{
+ const store=memory(),write=store.write,read=store.read;
+ const {c,journal}=client(store,{});
+ store.write=(k,v)=>{write(k,v);store.read=()=>{throw Error('locked after write');};};
+ assert.throws(()=>c.begin(target,body),/locked after write/);
+ store.read=read;
+ assert.throws(()=>journal.check(),/Journal unavailable/);
+ journal.close();
+ const reopened=client(store,{});
+ assert.equal(reopened.c.request.body.command_id,'original');
+ reopened.journal.close();
+});

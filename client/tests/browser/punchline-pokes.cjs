@@ -81,7 +81,9 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8099';
         Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 844 });
         window.visualViewport.dispatchEvent(new Event('resize'));
       });
-      await send.tap(); await page.getByTestId('poke-tools').getByText('Wait a moment before sending another poke.', { exact: true }).waitFor();
+      await send.tap();
+      await page.waitForFunction(() => document.querySelector('[aria-label="Send punchline"]')?.getAttribute('aria-disabled') !== 'true');
+      assert.equal(await page.getByText('Wait a moment before sending another poke.', { exact: true }).count(), 0);
       assert.equal(await input.inputValue(), 'Nice move, my friend!', 'failed send preserves draft');
       await send.tap(); await page.getByTestId('poke-tools').waitFor({ state: 'hidden' });
       for (const viewer of pages) {

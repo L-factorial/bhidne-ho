@@ -28,18 +28,11 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8099';
         if (pathname === '/' || pathname.startsWith('/_expo/') || pathname.startsWith('/assets/') || pathname === '/favicon.ico') return route.continue();
         let data = [];
         if (pathname === '/rooms') data = [room];
+        if (pathname === '/me/community-rules') data = {accepted:true,version:'2026-10-01',muted_until:null};
         if (pathname.startsWith('/test-games/')) {
           data = snapshot;
           if (route.request().method() === 'POST') {
             gameplay.push(pathname);
-            if (pathname.endsWith('/table/lock')) {
-              if (rounds) snapshot = structuredClone(rounds[roundIndex].locked);
-              else {
-                snapshot.table.phase = 'LOCKED';
-                snapshot.table.current_user.can_lock = false;
-                snapshot.table.current_user.can_start = true;
-              }
-            }
             if (pathname.endsWith('/start')) {
               if (rounds) snapshot = structuredClone(rounds[roundIndex++].restarted);
               else {
@@ -142,11 +135,11 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8099';
             snapshot.flush.public.status = 'finished';
             snapshot.flush.public.settlement = { winner_ids: ['1'], payouts: [], shown_hands: [] };
             snapshot.table.phase = 'OPEN';
-            snapshot.table.current_user.can_lock = true;
+            snapshot.table.current_user.can_start = true;
           }
           if (cycle !== 2 || rounds) await button('Close final show').tap();
-          await button('Lock players').tap();
-          await button('Start game').waitFor();
+          const restart=page.getByTestId('flush-center-start');
+          await restart.waitFor();
           await button('Table Chat').tap();
           // Reproduce a stale underlying modal becoming active after chat opens.
           // RN Web registers focus ownership when its animation callback fires.
@@ -157,21 +150,21 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8099';
             element.dispatchEvent(new Event('animationend', { bubbles: true }));
           });
           await input.tap();
-          await page.keyboard.type('Locked table draft');
-          assert.equal(await input.inputValue(), 'Locked table draft', 'typing after relocking the same table');
+          await page.keyboard.type('Restart draft');
+          assert.equal(await input.inputValue(), 'Restart draft', 'typing before restarting the same table');
           await input.fill('');
           if (cycle % 2 === 0) await page.keyboard.press('Escape');
           else await button('Close table chat').tap();
           assert.ok(await page.getByTestId('live-game-overlay').isVisible(), 'closing chat must not also close the game');
-          await button('Start game').tap();
-          await button('Start game').waitFor({ state: 'hidden' });
+          await restart.tap();
+          await restart.waitFor({ state: 'hidden' });
         }
       }
       assert.equal(history.length, 6);
-      assert.deepEqual(gameplay, kind === 'flush' ? Array.from({ length: 6 }, () => ['/test-games/room/table/lock', '/test-games/room/start']).flat() : [], 'only explicit lifecycle actions submit gameplay requests');
+      assert.deepEqual(gameplay, kind === 'flush' ? Array(6).fill('/test-games/room/start') : [], 'only explicit lifecycle actions submit gameplay requests');
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(`PASS ${kind}: repeated touch open/send/reopen, menu transitions, focus during polling and automatic results/announcements${kind === 'flush' ? ', six same-table complete/lock/restart cycles' : ''}`);
+      console.log(`PASS ${kind}: repeated touch open/send/reopen, menu transitions, focus during polling and automatic results/announcements${kind === 'flush' ? ', six same-table complete/restart cycles' : ''}`);
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

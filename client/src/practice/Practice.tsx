@@ -44,6 +44,7 @@ import { botName } from './bots';
 import type { Difficulty, Game } from './cards';
 
 const noop = () => {};
+const appActive = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
 const social = { connected: true, phrases: [], send: async () => {}, save: async () => {} };
 // Finish outstanding saves before reopening practice, even across modal mounts.
 let writes = Promise.resolve();
@@ -56,7 +57,9 @@ function PracticeBids({ table, update }: {
   const [schedule] = useState(() => botSchedule(table));
   useEffect(() => {
     const timers = schedule.map(({ seat, delay }) =>
-      setTimeout(() => update((state) => lockBot(state, seat)), delay)
+      setTimeout(() => {
+        if (appActive()) update((state) => lockBot(state, seat));
+      }, delay)
     );
     return () => timers.forEach(clearTimeout);
   }, [schedule, update]);
@@ -96,7 +99,7 @@ export function Practice({
   const [paused, pause] = useState(false);
   const [replace, confirm] = useState(false);
   const [error, setError] = useState(false);
-  const [active, setActive] = useState(AppState.currentState !== 'background');
+  const [active, setActive] = useState(appActive);
   const latest = useRef<Match | undefined>(undefined);
   const leaving = useRef(false);
   const mounted = useRef(false);
@@ -140,10 +143,8 @@ export function Practice({
           setProgress(restore(null));
         }
       });
-    const sub = AppState.addEventListener('change', (state) => {
-      setActive(state === 'active');
-      if (state !== 'active' && latest.current && !latest.current.round.winners) pause(true);
-    });
+    // App visibility suspends bot timers independently of the player's pause menu.
+    const sub = AppState.addEventListener('change', (state) => setActive(state === 'active'));
     return () => {
       alive = false;
       mounted.current = false;
@@ -215,11 +216,7 @@ export function Practice({
     const s = match.round;
     const timer = setTimeout(
       () => {
-        if (
-          latest.current === match &&
-          AppState.currentState !== 'background' &&
-          AppState.currentState !== 'inactive'
-        ) {
+        if (latest.current === match && appActive()) {
           const next = step(match);
           if (next === match) {
             setError(true);
@@ -307,9 +304,10 @@ export function Practice({
       <View style={{ gap: 12 }}>
         {error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{ui('rooms.practice_invalid')}</Text>}
         {storageError ? alert : inProgress && <Text style={detail}>{ui('rooms.practice_resume_hint')}</Text>}
-        {button('exit', ui(inProgress ? 'rooms.practice_exit' : 'rooms.practice_leave'), () => void leavePractice(onExit), true)}
+        {inProgress && button('continue', ui('rooms.practice_resume'), back, true)}
+        {button('exit', ui(inProgress ? 'rooms.practice_exit' : 'rooms.practice_leave'), () => void leavePractice(onExit), !inProgress)}
         {button('change', ui('rooms.practice_change'), () => void leavePractice(picker))}
-        {button('continue', ui(inProgress ? 'rooms.practice_resume' : 'common.cancel'), back)}
+        {!inProgress && button('continue', ui('common.cancel'), back)}
         {storageError && button('unsaved-exit', ui('rooms.practice_discard_exit'), onExit)}
       </View>
     </RoomSheet>

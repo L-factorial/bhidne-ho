@@ -1,10 +1,10 @@
-import { validateCommandCheckpoint } from './DurableCommandClient.ts';
+import { JournalReadUnavailable, validateCommandCheckpoint } from './DurableCommandClient.ts';
 import type { Json, CommandCheckpoint, CommandPersistence } from './DurableCommandClient.ts';
 
 // Synchronous durable atomic replacement, NOT a write-behind cache. An async-only
 // platform needs an awaited adapter/lifecycle before using this synchronous API.
 export type JournalStorage = { read(key: string): string | null; write(key: string, value: string): void };
-export type GameCreationFlow={id:string;defaultName:string;room:{room_id:string;name:string;members:string[]}|null;payload:{[key:string]:Json}};
+export type GameCreationFlow={entered?:boolean;id:string;defaultName:string;room:{room_id:string;name:string;members:string[]}|null;payload:{[key:string]:Json}};
 type Document = { version: 1; account: string; device: string; slots: [string, CommandCheckpoint][]; creationFlow?:GameCreationFlow|null };
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const validName = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= 128;
@@ -16,7 +16,7 @@ export class CommandJournal {
   private document: Document;
   private closed = false;
   private failed = false;
-  private bound = new Set<string>();
+  private bound = new Map<string, symbol>();
 
   constructor(store: JournalStorage, account: string, device: string) {
     if (!validName(account) || !validName(device)) throw new Error('Invalid journal identity.');
@@ -35,6 +35,7 @@ export class CommandJournal {
     this.document = value;
   }
   private validateCreationFlow(value:GameCreationFlow) {
+    if(value.entered!==undefined && (typeof value.entered!=='boolean' || !value.room))throw Error('Invalid room entry state.');
     if(!validName(value.id)||!validName(value.defaultName)||!value.payload||typeof value.payload!=='object'||Array.isArray(value.payload)||!['flush','marriage','callbreak','hatterika'].includes(String(value.payload.game_type))
       ||value.room&&(!validName(value.room.room_id)||!validName(value.room.name)||!Array.isArray(value.room.members)))throw Error('Invalid creation flow.');
   }
@@ -50,11 +51,18 @@ export class CommandJournal {
   }
   check() {
     if (this.closed || this.failed) throw new Error('Journal unavailable; reopen after resolving storage failure.');
+    let stored: string | null;
     try {
-      // Detect stale sequential writers/storage loss. This is NOT cross-tab CAS;
-      // the platform must grant one active owner of an account/device namespace.
-      if (this.store.read(this.key) !== this.raw) throw new Error('Journal changed outside this session.');
-    } catch (e) { this.failed = true; throw e; }
+      stored = this.store.read(this.key);
+    } catch {
+      // Keychain can be inaccessible while the phone is locked. Never use
+      // memory as a substitute. Every subsequent operation checks again.
+      throw new JournalReadUnavailable('Command storage is temporarily unavailable.');
+    }
+    if (stored !== this.raw) {
+      this.failed = true;
+      throw new Error('Journal changed outside this session.');
+    }
   }
   assertDevice(device: string) {
     this.check();
@@ -74,11 +82,39 @@ export class CommandJournal {
   bind(slot: string): CommandPersistence {
     this.check();
     if (!validName(slot) || this.bound.has(slot) || this.bound.size >= 32) throw new Error('Invalid or already bound journal slot.');
-    this.bound.add(slot);
-    const check = () => { this.check(); if (!this.bound.has(slot)) throw new Error('Journal slot released.'); };
+    const handle = Symbol(slot);
+    this.bound.set(slot, handle);
+    const check = () => { this.check(); if (this.bound.get(slot) !== handle) throw new Error('Journal slot released.'); };
     return {
       check,
-      load: () => { check(); return clone(this.document.slots.find(([name]) => name === slot)?.[1] ?? null); },
+      load: () => {
+        try { check(); }
+        catch (error) {
+          // Construction failed before the session could retain the client.
+          // Unbind the handle only, leaving any pending command on disk.
+          if (error instanceof JournalReadUnavailable && this.bound.get(slot) === handle) {
+            this.bound.delete(slot);
+          }
+          throw error;
+        }
+        return clone(this.document.slots.find(([name]) => name === slot)?.[1] ?? null);
+      },
+      refuseSubmission: request => {
+        check();
+        const next=clone(this.document), flow=next.creationFlow;
+        const saved=next.slots.find(([name])=>name===slot)?.[1];
+        if(!saved || saved.receipt || saved.request.body.command_id!==request.body.command_id)return false;
+        const creation=flow && (
+          (slot==='ui-table-control' && request.body.command==='create-table' && flow.id===request.body.command_id)
+          || (slot==='original-room-actions' && ['create-room','enter-room'].includes(request.body.command)));
+        const ledger=slot==='ui-ledger' && ['create-settlement','settlement-action'].includes(request.body.command);
+        if(!creation && !ledger)return false;
+        // Retire both in the same storage write so a restart cannot replay the flow.
+        if(creation)next.creationFlow=null;
+        next.slots=next.slots.filter(([name])=>name!==slot);
+        this.commit(next);
+        return true;
+      },
       save: value => {
         check(); const saved = validateCommandCheckpoint(value), next = clone(this.document);
         const old = next.slots.find(([name]) => name === slot);

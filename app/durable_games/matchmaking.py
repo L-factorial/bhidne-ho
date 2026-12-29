@@ -19,6 +19,8 @@ INITIAL = timedelta(seconds=45)
 REPLACEMENT = timedelta(seconds=30)
 FORMATION = timedelta(minutes=3)
 SEARCH = timedelta(minutes=30)
+START_GRACE = timedelta(seconds=10)
+START_TIMEOUT = timedelta(minutes=1)
 COOLDOWN = timedelta(minutes=2)
 
 
@@ -73,6 +75,20 @@ class MatchmakingQueue:
             await policy_read_lock(db)
             yield db
 
+    async def _release_stalled(self, db, now, player=None, leave=None):
+        # Serialized with start_ready. A failed launch cannot reuse confirmations
+        # after a cancellation or timeout. Preserve everyone else's FIFO position.
+        batches = await (await db.execute("""
+            SELECT b.id FROM matchmaking_batches b WHERE b.game=%s AND
+              (b.ready_at<=%s OR (b.ready_at<=%s AND EXISTS (
+                  SELECT FROM matchmaking_searches s WHERE s.batch_id=b.id
+                    AND s.player_id=%s AND s.request_id=%s)))
+        """, (self.game, now-START_TIMEOUT, now-START_GRACE, player, leave))).fetchall()
+        for (batch,) in batches:
+            await db.execute("""UPDATE matchmaking_searches SET batch_id=NULL,offer_id=NULL,
+                deadline=NULL,accepted=false WHERE batch_id=%s""", (batch,))
+            await db.execute("DELETE FROM matchmaking_batches WHERE id=%s", (batch,))
+
     async def start_ready(self, batch_id: int, create_match) -> bool:
         """Consume one ready roster atomically with the runtime's match write.
 
@@ -80,6 +96,8 @@ class MatchmakingQueue:
         supplied connection or raise. No network calls inside this transaction.
         """
         async with self._locked() as db:
+            now, = await (await db.execute("SELECT clock_timestamp()")).fetchone()
+            await self._release_stalled(db, now)
             rows = await (await db.execute("""
                 SELECT s.player_id FROM matchmaking_searches s
                 JOIN matchmaking_batches b ON b.id=s.batch_id
@@ -116,18 +134,26 @@ class MatchmakingQueue:
     async def _advance(self, player=None, *, join=None, nickname=None, offer=None, accept=False, leave=None):
         async with self._locked() as db:
             now, = await (await db.execute("SELECT clock_timestamp()")).fetchone()
+            await self._release_stalled(db, now, player, leave)
             await self._expire(db, now)
             if join is not None:
                 # Serialize with private seat acquisition. Re-read occupancy after the lock.
                 await db.execute('SELECT id FROM users WHERE id=%s FOR UPDATE', (player,))
                 await db.execute("""
-                    INSERT INTO matchmaking_searches(player_id, request_id, eligible_at, expires_at, game, nickname)
-                    SELECT id, %s, %s, %s, %s, %s FROM users WHERE id=%s AND NOT deletion_pending AND NOT erased
-                      AND (suspended_until IS NULL OR suspended_until<=now())
-                      AND NOT EXISTS (SELECT 1 FROM public_participants WHERE player_id=users.id)
-                      AND NOT game_seat_conflict(users.id)
-                    ON CONFLICT (player_id) DO NOTHING
-                """, (join, now, now + SEARCH, self.game, nickname, player))
+                    WITH joined AS (
+                        INSERT INTO matchmaking_searches(player_id, request_id, eligible_at, expires_at, game, nickname)
+                        SELECT id, %s, %s, %s, %s, %s FROM users WHERE id=%s AND NOT deletion_pending AND NOT erased
+                          AND (suspended_until IS NULL OR suspended_until<=now())
+                          AND NOT EXISTS (SELECT 1 FROM public_participants WHERE player_id=users.id)
+                          AND NOT game_seat_conflict(users.id)
+                          AND NOT EXISTS (SELECT 1 FROM matchmaking_join_requests
+                                          WHERE player_id=users.id AND request_id=%s)
+                        ON CONFLICT DO NOTHING
+                        RETURNING player_id,request_id
+                    )
+                    INSERT INTO matchmaking_join_requests(player_id, request_id)
+                    SELECT player_id, request_id FROM joined
+                """, (join, now, now + SEARCH, self.game, nickname, player, join))
             elif offer is not None and accept:
                 await db.execute("""
                     UPDATE matchmaking_searches SET accepted=true, missed=false
@@ -136,10 +162,11 @@ class MatchmakingQueue:
             elif leave is not None or offer is not None:
                 await db.execute("""
                     DELETE FROM matchmaking_searches s WHERE player_id=%s AND game=%s
-                      AND (request_id=%s OR (offer_id=%s AND NOT accepted))
+                      AND (request_id=%s OR (NOT accepted AND
+                           (offer_id=%s OR (offer_id IS NULL AND expired_offer_id=%s))))
                       AND NOT EXISTS (SELECT 1 FROM matchmaking_batches b
                                       WHERE b.id=s.batch_id AND b.ready_at IS NOT NULL)
-                """, (player, self.game, leave, offer))
+                """, (player, self.game, leave, offer, offer))
             await self._fill(db, now)
             if player is None:
                 return None
@@ -165,7 +192,7 @@ class MatchmakingQueue:
         """, (self.game, now))).fetchall()
         for (player,) in missed:
             await db.execute("""
-                UPDATE matchmaking_searches SET position=DEFAULT, eligible_at=%s, missed=true,
+                UPDATE matchmaking_searches SET position=DEFAULT, eligible_at=%s, missed=true, expired_offer_id=offer_id,
                     batch_id=NULL, offer_id=NULL, deadline=NULL WHERE player_id=%s
             """, (now + COOLDOWN, player))
         # A variable-size table deadline closes admission. Only players who confirmed in
@@ -219,12 +246,51 @@ class MatchmakingQueue:
         while True:
             players = await self._draw(db, [], now, now + INITIAL)
             if len(players) < self.minimum:
-                return
+                if not players:
+                    return
+                players = await self._compatible_group(db, now, now + INITIAL)
+                if not players:
+                    return
             batch, = await (await db.execute("""
                 INSERT INTO matchmaking_batches(expires_at, game) VALUES (%s,%s) RETURNING id
             """, (now + self.formation, self.game))).fetchone()
             for player in players:
                 await self._offer(db, batch, player, now + INITIAL)
+
+    async def _compatible_group(self, db, now, deadline):
+        # Only needed when greedy FIFO stalls. Try alternate combinations in
+        # position order, keeping skipped players at their original positions.
+        rows = await (await db.execute("""
+            WITH eligible AS (
+                SELECT player_id, position FROM matchmaking_searches
+                WHERE game=%s AND batch_id IS NULL AND eligible_at<=%s AND expires_at>=%s
+            )
+            SELECT e.player_id, b.blocked_id FROM eligible e
+            LEFT JOIN player_blocks b ON b.active AND b.blocker_id=e.player_id
+                AND b.blocked_id IN (SELECT player_id FROM eligible)
+            ORDER BY e.position
+        """, (self.game, now, deadline))).fetchall()
+        blocked = {player: set() for player, _ in rows}
+        for player, other in rows:
+            if other is not None:
+                blocked[player].add(other)
+                blocked[other].add(player)
+
+        def choose(candidates, needed):
+            if needed == 1:
+                return candidates[:1] or None
+            for i in range(len(candidates) - needed + 1):
+                player = candidates[i]
+                rest = [p for p in candidates[i+1:] if p not in blocked[player]]
+                group = choose(rest, needed - 1)
+                if group is not None:
+                    return [player, *group]
+            return None
+
+        group = choose(list(blocked), self.minimum)
+        if group and self.maximum > self.minimum:
+            group.extend(await self._draw(db, group, now, deadline))
+        return group
 
     async def _draw(self, db, members, now, deadline):
         selected = []
@@ -243,7 +309,7 @@ class MatchmakingQueue:
 
     async def _offer(self, db, batch, player, deadline):
         offer_id, = await (await db.execute("""
-            UPDATE matchmaking_searches SET batch_id=%s, offer_id=gen_random_uuid(), deadline=%s
+            UPDATE matchmaking_searches SET batch_id=%s, offer_id=gen_random_uuid(), expired_offer_id=NULL, deadline=%s
             WHERE player_id=%s AND batch_id IS NULL
             RETURNING offer_id
         """, (batch, deadline, player))).fetchone()

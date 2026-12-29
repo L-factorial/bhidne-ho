@@ -143,10 +143,15 @@ async def test_authenticated_queue_to_match(database, game, count):
         assert value['status']=='playing', value
         if game == 'hatterika':
             assert len(value['hatterika']['players']) == 5
+            bid_id = uuid4().hex
             reply = await client.post(path+'/action', headers=headers[0], json={
-                'match_id':value['match_id'], 'command_id':uuid4().hex, 'expected_revision':0,
+                'match_id':value['match_id'], 'command_id':bid_id, 'expected_revision':0,
                 'command':'BID', 'payload':{'card':11}})
             assert reply.json()['hatterika']['bid'] == 11
+            check = path+'?check_command='+bid_id
+            assert (await client.get(check,headers=headers[0])).json()['action_confirmed'] is True
+            assert (await client.get(check,headers=headers[1])).json()['action_confirmed'] is False
+            assert (await client.get(check+'x',headers=headers[0])).json()['action_confirmed'] is False
             other = (await client.get(path, headers=headers[1])).json()['hatterika']
             assert other['bid'] is None and other['players'][0]['locked']
         else:
@@ -374,3 +379,279 @@ async def test_hatterika_bot_takeover_and_forfeit(database):
     assert (await pool.execute('SELECT forfeited, delta_milli FROM public_rating_results ORDER BY player_id')).rows == [
         (False, 15000), (True, -15000)]
     await assert_no_room_ledger(pool)
+
+
+async def test_handoff_during_state_read_never_reports_idle(database, monkeypatch):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues['callbreak']
+    players = [UUID(int=i) for i in range(1, 5)]
+    for player in players:
+        await queue.join(player, uuid4())
+    for player in players:
+        await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    # Replay the first SELECT from immediately before the worker commits.
+    execute = pool.execute
+    before = None
+
+    async def capture(query, *args, **kwargs):
+        nonlocal before
+        if before is None and query.strip().startswith("SELECT"):
+            before = await execute(query, *args, **kwargs)
+        return await execute(query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pool, 'execute', capture)
+        assert (await service.state(players[0]))['status'] == 'starting'
+    await service.tick()
+    assert (await service.state(players[0]))['status'] == 'playing'
+
+    async def across_commit(query, *args, **kwargs):
+        nonlocal before
+        if before is not None and query.strip().startswith("SELECT"):
+            result, before = before, None
+            return result
+        return await execute(query, *args, **kwargs)
+
+    monkeypatch.setattr(pool, 'execute', across_commit)
+    assert (await service.state(players[0]))['status'] == 'starting'
+
+
+def test_public_hatterika_replacement_bot_cannot_win_or_share_a_win():
+    from app.durable_games.hatterika_public import PublicHatterika
+    users = ['a', 'b', 'c']
+    game = PublicHatterika.start(users)
+    for card in range(1, 16):
+        for user in users:
+            game.bid(user, card)
+    for score in (0, 40):
+        game.table.seats[1].points = score
+        result = game.view('a', {}, [2], {})
+        assert result['finished']
+        assert [p['winner'] for p in result['players']] == [True, False, True]
+
+
+def test_public_callbreak_winners_preserve_special_rules_and_exclude_replacements():
+    from types import SimpleNamespace
+    from app.durable_games.public_ratings import callbreak_winners
+    state = SimpleNamespace(winners=[1], score_tenths=[-40, -10, -10, -20])
+    assert callbreak_winners(state, []) == [1]
+    assert callbreak_winners(state, [1]) == [2, 3]
+    assert callbreak_winners(state, [1, 2, 3]) == [4]
+    assert callbreak_winners(state, [1, 2, 3, 4]) == []
+    state.winners = [1, 4]
+    assert callbreak_winners(state, [1]) == [4]
+
+
+async def test_failed_batch_does_not_block_another_ready_group(database, monkeypatch):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    await pool.execute("INSERT INTO users(id,kind) SELECT gen_random_uuid(),'account' FROM generate_series(1,2)")
+    players = [p for p, in (await pool.execute('SELECT id FROM users ORDER BY id')).rows]
+    queue = service.queues['callbreak']
+    for player in players:
+        await queue.join(player, uuid4())
+    for player in players:
+        await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    create = service._create
+
+    async def fail_first(db, kind, batch, roster):
+        await create(db, kind, batch, roster)
+        if players[0] in roster:
+            raise RuntimeError('lost first batch')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, '_create', fail_first)
+        await service.tick()
+        assert (await service.state(players[0]))['status'] == 'starting'
+        assert (await service.state(players[4]))['status'] == 'playing'
+    await service.tick()
+    assert (await service.state(players[0]))['status'] == 'playing'
+    assert (await pool.execute('SELECT count(*) FROM public_matches')).rows == [(2,)]
+
+
+async def test_public_callbreak_last_human_sees_settled_winner(database):
+    from app.durable_games.public_turns import automatic_move, schedule
+    from app.durable_games.view_generation import _projection
+    pool, *_ = database
+    service, players, _ = await started(pool, 'callbreak', 4)
+    checkpoint, = await (await pool.execute('SELECT checkpoint FROM public_matches')).fetchone()
+    host, game = _projection(checkpoint, {}, 0)
+    for _ in range(1200):
+        if len(game.state.completed_deals) == 4:
+            break
+        automatic_move(host, game, next(iter(schedule(game, {}, set(), 0))))
+    assert len(game.state.completed_deals) == 4
+    remaining = game.state.score_tenths.index(min(game.state.score_tenths))
+    for i, player in enumerate(players):
+        if i != remaining:
+            await service._remove(pool, game, player)
+    for _ in range(300):
+        if game.finished:
+            break
+        automatic_move(host, game, next(iter(schedule(game, {}, set(), 0))))
+    assert game.finished
+    await service._save(pool, game, checkpoint, {})
+    snapshot = (await service.state(players[remaining]))['snapshot']
+    assert snapshot['game']['winners'] == [remaining + 1]
+    assert snapshot['rating_change'] > 0
+
+
+@pytest.mark.parametrize('cancel', [True, False])
+@pytest.mark.parametrize('game', ['callbreak', 'marriage', 'hatterika'])
+async def test_stalled_start_requires_fresh_confirmation(database, cancel, game):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues[game]
+    players = [UUID(int=i) for i in range(1,queue.maximum+1)]
+    for player in players:
+        await queue.join(player, uuid4())
+    for player in players:
+        search = await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    assert not (await service.state(player))['can_cancel_start']
+    await pool.execute("UPDATE matchmaking_batches SET ready_at=now()-interval '15 seconds'")
+    assert (await service.state(player))['can_cancel_start']
+    await queue.leave(player, uuid4())
+    assert (await service.state(player))['status']=='starting'
+    if cancel:
+        await queue.leave(player, search.request_id)
+        assert (await service.state(player))['status']=='idle'
+    else:
+        await pool.execute("UPDATE matchmaking_batches SET ready_at=now()-interval '61 seconds'")
+    assert not await queue.start_ready(search.batch_id, service._create)
+    await service.tick()
+    remaining = queue.maximum - int(cancel)
+    state = await service.state(players[0])
+    assert state['status']==('queued' if remaining < queue.minimum else 'offered')
+    assert state['confirmed']==0
+    assert (await pool.execute('SELECT count(*) FROM public_matches')).rows==[(0,)]
+
+
+@pytest.mark.parametrize('game', ['marriage', 'hatterika'])
+async def test_pair_cancels_stalled_start_and_ignores_old_confirmations(database, game):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues[game]
+    first, second = UUID(int=1), UUID(int=2)
+    original = uuid4()
+    await queue.join(first, original)
+    await queue.join(second, uuid4())
+    offer = (await service.state(first))['offer_id']
+    for player in (first, second):
+        await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    # A pair is handed off only at the end of the collection window.
+    await pool.execute("UPDATE matchmaking_batches SET expires_at=now()")
+    await queue.tick()
+    assert (await service.state(first))['status'] == 'starting'
+    await pool.execute("UPDATE matchmaking_batches SET ready_at=now()-interval '12 seconds'")
+    await queue.leave(first, original)
+    assert (await service.state(second))['status'] == 'queued'
+    replacement = uuid4()
+    await queue.join(first, replacement)
+    await queue.leave(first, original)
+    await queue.respond(first, offer, accept=True)
+    fresh = await service.state(first)
+    assert fresh['request_id'] == replacement
+    assert fresh['offer_id'] != offer and fresh['status'] == 'offered'
+    assert fresh['confirmed'] == 0
+
+
+@pytest.mark.parametrize('game', ['callbreak', 'marriage', 'hatterika'])
+async def test_delayed_queue_cancel_cannot_forfeit_started_match(database, game):
+    pool, *_ = database
+    service = PublicPlay(pool)
+    queue = service.queues[game]
+    players = [UUID(int=i+1) for i in range(queue.maximum)]
+    for player in players:
+        await queue.join(player, uuid4())
+    for player in players:
+        await queue.respond(player, (await service.state(player))['offer_id'], accept=True)
+    await pool.execute("UPDATE matchmaking_batches SET ready_at=now()-interval '12 seconds'")
+    pending = await service.state(players[0])
+    assert pending['can_cancel_start']
+    await service.tick()
+    started_match = await service.state(players[0])
+    assert started_match['status'] == 'playing'
+    await queue.leave(players[0], pending['request_id'])
+    for player in players:
+        after = await service.state(player)
+        assert after['status'] == 'playing' and after['match_id'] == started_match['match_id']
+
+
+@pytest.mark.parametrize('kind', ['hatterika', 'callbreak', 'marriage'])
+async def test_expired_seat_cannot_beat_timeout_worker(database, kind):
+    pool, *_ = database
+    service, players, match = await started(pool, kind, 4)
+    state = await service.state(players[0])
+    view = state.get('snapshot')
+    if kind == 'hatterika':
+        command, payload = 'BID', {'card': 11}
+    elif kind == 'marriage':
+        command = 'DECLARE_TUNNELAS'
+        payload = {'melds': [], 'declaration_phase_id': view['marriage']['public']['declaration_phase_id']}
+    else:
+        command, payload = 'PICK_DEALER_CARD', {'position': 1}
+    move = ReliableActionCommand(match_id=match.hex, command_id='late', command=command,
+                                 expected_revision=view['game']['revision'] if view else 0, payload=payload)
+    await pool.execute("""UPDATE public_matches SET due_at=now(),
+        turns=jsonb_set(turns, '{1,deadline}', '0'::jsonb) WHERE id=%s""", (match,))
+    with pytest.raises(DurableGameConflict, match='Turn expired'):
+        await service.act(players[0], move)
+    assert not (await service.state(players[0], check_command='late'))['action_confirmed']
+    if kind == 'hatterika':
+        await service.act(players[1], move)
+        await service.act(players[1], move)
+    await service._timeout(match)
+    await service._timeout(match)
+    latest = await service.state(players[0])
+    assert latest.get('snapshot', latest.get('hatterika'))['public_misses'] == 1
+
+
+@pytest.mark.parametrize('kind', ['hatterika', 'marriage', 'callbreak'])
+@pytest.mark.parametrize('poll_first', [True, False])
+async def test_reconnect_at_third_miss_preserves_one_grace_window(database, kind, poll_first):
+    pool, *_ = database
+    service, players, match = await started(pool, kind, 4)
+    await pool.execute("""UPDATE public_participants SET misses=2,
+        last_seen=now()-interval '15 seconds' WHERE player_id=%s""", (players[0],))
+    await pool.execute("""UPDATE public_matches SET due_at=now(),
+        turns=jsonb_set(turns,'{1,deadline}','0'::jsonb)""")
+    if not poll_first:
+        await service._timeout(match)
+    state = await service.state(players[0])
+    view = state.get('snapshot', state.get('hatterika'))
+    assert state['status'] == 'playing' and view['public_misses'] == 2
+    assert 0 < view['remaining_ms'] <= 45000
+    await service._timeout(match)
+    assert (await service.state(players[0]))['status'] == 'playing'
+    await pool.execute("""UPDATE public_participants SET last_seen=now()-interval '15 seconds'
+        WHERE player_id=%s""", (players[0],))
+    await expire_turn(pool, match, 1)
+    assert (await service.state(players[0]))['status'] == 'idle'
+
+
+async def test_timeout_sweep_advances_past_full_page_of_failures(database, monkeypatch):
+    pool, *_ = database
+    service, players, healthy = await started(pool, 'hatterika', 2)
+    await pool.execute("""UPDATE public_matches SET due_at=now(),
+        turns=jsonb_set(turns,'{1,deadline}','0'::jsonb)""")
+    await pool.execute("""INSERT INTO public_matches(id,batch_id,checkpoint,due_at)
+        SELECT gen_random_uuid(),100+i,checkpoint,now()-interval '1 minute'
+        FROM public_matches CROSS JOIN generate_series(1,65) i""")
+    timeout = service._timeout
+    failed = []
+
+    async def fail_older(match):
+        if match == healthy:
+            return await timeout(match)
+        failed.append(match)
+        raise RuntimeError('Persistent failure in unrelated match')
+
+    monkeypatch.setattr(service, '_timeout', fail_older)
+    await service.tick()
+    assert len(failed) == 64
+    await service.tick()
+    assert len(set(failed)) == 65
+    assert (await service.state(players[0]))['hatterika']['public_misses'] == 1
+    await service.tick()
+    assert failed[65:] == failed[:64]

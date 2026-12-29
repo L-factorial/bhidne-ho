@@ -24,6 +24,7 @@ test('snapshot pins selected table and history follows native sequence cursors',
  (url.endsWith('after=0')?{items:[{id:'one',sequence:2}],next_sequence:2}:{items:[{id:'two',sequence:4}],next_sequence:null}):{snapshot:{}}};});
  await reader.room('r','selected',signal());assert.ok(calls[0].endsWith('/rooms/r?table_id=selected'));
  assert.deepEqual((await reader.history('social','lane',signal())).map(r=>r.id),['one','two']);
+ assert.match(calls[1],/recent=1000/);assert.doesNotMatch(calls[2],/recent=/);
 });
 test('discovery bootstraps recipient and combines authorized social and selected scopes',async()=>{
  const reader=new DistributedReadClient('https://host/distributed','token',async(url,options)=>({ok:true,json:async()=>url.endsWith('/recipient')?

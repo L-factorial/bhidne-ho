@@ -231,7 +231,7 @@ export function FlushTable({ onResultClose, snapshot, busy, error: requestError,
     : `${ownPlayer?.status === 'folded' ? `${ui("flush.folded")} · ` : ''}${ui("rooms.waiting")}`
     : ui("rooms.seated_capacity_seated", {seated: snapshot.players?.length || 0, capacity: snapshot.capacity});
   const handCue = gameAttention(snapshot);
-  return <View style={[s.page, mobile && { padding: 8, gap: 4 }]} testID="flush-table">
+  return <View style={[s.page, mobile && { padding: 0, gap: 0 }]} testID="flush-table">
     <ThemeBackdrop />
     <GameTableHeader loading={requestActive || !liveEffects.ready} practice={snapshot.practice} showShare={showTableHeaderShare(snapshot)} tableName={snapshot.table_name} title={ui("rooms.flush")} compact path={snapshot.path} game="flush" roomId={snapshot.room_id} matchId={snapshot.match_id} onBack={onBack} mobileTestIds drawerMetadata={<GameMenuMetadata snapshot={snapshot} />}>
       {closeMenu => <FlushMenu snapshot={snapshot} close={closeMenu} rules={() => setRulesExplanationOpen(true)} rulesConfig={() => {setRulesTab('rules');setRulesOpen(true);}} history={() => setBetsOpen(true)}

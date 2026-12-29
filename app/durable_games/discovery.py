@@ -88,6 +88,15 @@ class RoomPlacementDiscovery:
         self._lifecycle = asyncio.Lock()
         self._task = None
         self._closed = False
+        self._hints = asyncio.Queue(maxsize=batch_size)
+        self._hinted = set()
+
+    def notify_pending(self, room_id):
+        """Prioritize committed work for an unowned room without delaying ingress."""
+        if self._closed or room_id in self._hinted or self._hints.full():
+            return
+        self._hinted.add(room_id)
+        self._hints.put_nowait(room_id)
 
     def _available(self):
         return not self._closed and self.runtime._healthy() and self.runtime.leases.accepts_placement()
@@ -152,7 +161,23 @@ class RoomPlacementDiscovery:
                 await self.sweep_once()
             except Exception as error:
                 self.failures.append(type(error).__name__)
-            await asyncio.sleep(self.interval)
+            # Hints share this worker with the scan. Never reset the scan deadline
+            # on ingress, so missed hints and older work still get a turn.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.interval
+            while not self._closed and loop.time() < deadline:
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        room_id = await self._hints.get()
+                except TimeoutError:
+                    break
+                try:
+                    await self._process(room_id)
+                except Exception as error:
+                    self.failures.append(type(error).__name__)
+                finally:
+                    self._hinted.discard(room_id)
+                    self._hints.task_done()
 
     async def stop(self):
         async with self._lifecycle:

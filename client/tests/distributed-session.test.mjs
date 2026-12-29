@@ -58,10 +58,13 @@ test('worker bound limits simultaneous recoveries',async t=>{
  const finishes=[];const f=fixture({load:()=>new Promise(r=>finishes.push(r))},{workers:2});f.setLanes(['a','b','c']);t.after(()=>f.session.close());
  await f.session.connect();await wait(()=>finishes.length===2);assert.equal(f.opened.length,2);finishes[0]({});await wait(()=>finishes.length===3);
 });
-test('history loader follows native cursors and refuses truncation',async()=>{
+test('history loader keeps the newest records across forward pages',async()=>{
  const signal=new AbortController().signal;
  const fetch=async after=>after===0?{items:[{id:'a',sequence:2}],next_sequence:2}:{items:[{id:'b',sequence:5}],next_sequence:null};
- assert.deepEqual((await loadSequencedHistory(fetch,signal)).map(x=>x.id),['a','b']);await assert.rejects(loadSequencedHistory(fetch,signal,1));
+ assert.deepEqual((await loadSequencedHistory(fetch,signal)).map(x=>x.id),['a','b']);assert.deepEqual((await loadSequencedHistory(fetch,signal,1)).map(x=>x.id),['b']);
+ const rows=Array.from({length:1001},(_,i)=>({id:String(i),sequence:i+1}));
+ const latest=await loadSequencedHistory(async after=>({items:rows.slice(after,after+100),next_sequence:after+100<rows.length?after+100:null}),signal);
+ assert.deepEqual(latest,rows.slice(1));
  await assert.rejects(loadSequencedHistory(async()=>({items:[],next_sequence:1}),signal));
 });
 test('revision view ignores stale loads and old matches; clearing removes private state',()=>{

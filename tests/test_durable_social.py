@@ -44,6 +44,7 @@ async def test_direct_message_dedupe_rate_order_history_and_audiences(database):
         await ingress.submit(users[0],target,request(payload={'text':'Changed'},command_id=body['command_id']))
     history = await SocialHistory(pool).page(users[1],lane)
     assert len(history['items'])==1 and history['items'][0]['text']=='Hello'
+    assert await SocialHistory(pool).page(users[1],lane,recent=1) == history
     delivery = PostgresDeliveryStore(pool)
     page = await delivery.page(users[1],lane)
     assert [e['event_type'] for e in page.events]==['DIRECT_MESSAGE']
@@ -96,6 +97,7 @@ async def test_notification_producer_deduplication_recipient_read_and_cursor_sep
     await ingress.submit(users[0],target,read)
     assert (await executor.execute_one(queued.lane_id)).outcome['status']=='accepted'
     assert (await history.page(users[0],queued.lane_id))['items'][0]['read']
+    assert not (await history.page(users[0],queued.lane_id,recent=1000))['items']
     assert await sql(pool,'SELECT count(*) FROM delivery_cursors')==[(0,)]
     assert (await ingress.submit(users[0],target,read))['status']=='accepted'
 
@@ -270,3 +272,23 @@ async def test_notification_duplicate_finish_is_atomic_and_public_forgery_is_rej
     await inbox.enqueue(note.lane_id,users[0],request('create-notification',{'key':'forged','kind':'test'}))
     assert (await SocialLaneExecutor(inbox).execute_one(note.lane_id)).outcome['status']=='rejected'
     assert await sql(pool,'SELECT count(*) FROM friend_notifications')==[(1,)]
+
+
+async def test_unread_inbox_pages_past_read_rows_with_equal_timestamps(database):
+    pool,_,_,users=database
+    pair=(UUID(users[0][5:]),UUID(users[1][5:]))
+    await sql(pool, """INSERT INTO friend_notifications(id,user_id,actor_id,kind,created_at,read_at)
+        SELECT gen_random_uuid(),%s,%s,'friend_accepted','2020-01-01Z',
+        CASE WHEN i>1001 THEN now() END FROM generate_series(1,2010) AS i""",pair)
+    history=SocialHistory(pool)
+    page=await history.unread_notifications(users[0])
+    assert len(page['items'])==100
+    await sql(pool, """INSERT INTO friend_notifications(id,user_id,actor_id,kind,created_at)
+        VALUES(gen_random_uuid(),%s,%s,'friend_accepted',now())""",pair)
+    ids=[row['id'] for row in page['items']]
+    while page['next_before']:
+        page=await history.unread_notifications(users[0],before=page['next_before'])
+        ids.extend(row['id'] for row in page['items'])
+    assert len(ids)==len(set(ids))==1001
+    assert (await history.unread_notifications(users[0]))['items'][0]['id'] not in ids
+    assert not (await history.unread_notifications(users[1]))['items']

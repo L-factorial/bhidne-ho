@@ -148,7 +148,7 @@ export function LiveGameTable({ snapshot, busy, error: requestError, connectionR
       rules={() => setRulesOpen(true)} rulesConfig={() => setConfigOpen(true)} poke={() => setPokeTarget(null)} pokePlayer={setPokeTarget} canPoke={social.connected} />}
   </GameTableHeader>;
   const gameRules = <><GameRules snapshot={snapshot} visible={rulesOpen} onClose={() => setRulesOpen(false)} /><GameDetails configOpen={configOpen} onCloseConfig={() => setConfigOpen(false)} snapshot={snapshot} busy={busy} onSave={onSave} menu /></>;
-  const socialOverlay = !snapshot.public_play && !ended && pokeTarget !== undefined && <PokeComposer recipient={pokeTarget} recipientName={snapshot.players?.find(p => p.player_id === pokeTarget)?.display_name} phrases={social.phrases} connected={social.connected}
+  const socialOverlay = !snapshot.public_play && !ended && pokeTarget !== undefined && <PokeComposer key={snapshot.players?.find(p => p.player_id === pokeTarget)?.user_id} recipient={pokeTarget} recipientName={snapshot.players?.find(p => p.player_id === pokeTarget)?.display_name} phrases={social.phrases} connected={social.connected}
     onClose={() => setPokeTarget(undefined)} onSave={social.save} onSend={async text => {
       await social.send(pokeTarget, text);
       setPokeNotice({ player: pokeTarget === null ? null : playerName(pokeTarget), at: Date.now() });

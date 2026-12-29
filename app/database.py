@@ -867,6 +867,16 @@ MIGRATIONS = (
         ALTER TABLE active_table_players DROP CONSTRAINT active_table_players_game_type_check,
             ADD CHECK (game_type IN ('callbreak','marriage','flush','hatterika'));
     """),
+    (55, """
+        ALTER TABLE matchmaking_searches ADD COLUMN expired_offer_id uuid;
+        CREATE TABLE matchmaking_join_requests (
+            player_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            request_id uuid NOT NULL,
+            PRIMARY KEY(player_id, request_id)
+        );
+        INSERT INTO matchmaking_join_requests(player_id,request_id)
+            SELECT player_id,request_id FROM matchmaking_searches;
+    """),
 )
 
 

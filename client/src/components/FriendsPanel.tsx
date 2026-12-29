@@ -94,7 +94,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
     const cached=histories.current.get(player.user_id);
     const preview=conversations.find(row=>row.user_id===player.user_id);
     const initial=cached??(preview?[{...preview,recipient_id:preview.sender_id===session.user_id?player.user_id:session.user_id}]:[]);
-    setMessages(initial);setViewedConversation(cached?player.user_id:null);setHistoryPending(true);setSendError('');setSelected(player);
+    setMessages(initial);setViewedConversation(null);setHistoryPending(true);setSendError('');setSelected(player);
   }
   async function startConversation(player:Player){
     setOpeningPlayer(player.user_id);
@@ -149,7 +149,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
   }, [session.token, onlineOnly, blocking.revision,visibleActivity]);
   useEffect(() => {
     if (!selected) { setMessages([]);setViewedConversation(null);setHistoryPending(false); return; }
-    if(!visibleActivity)return;
+    if(!visibleActivity){setViewedConversation(null);return;}
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout>;
     let soundHistoryLoaded=false;
     setFirstUnread(undefined);
@@ -196,7 +196,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
     finally { setBusy(false); }
   }
   async function send() {
-    if (!selected || outgoing.blocked || busy || sending.current || !draft.trim() || Array.from(draft).length > 500) return;
+    if (!selected || outgoing.blockedFor(selected.user_id) || busy || sending.current || !draft.trim() || Array.from(draft).length > 500) return;
     const recipientId = selected.user_id, submitted = draft;
     if(!transport){
       let durable=false;
@@ -215,8 +215,8 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
     } catch (failure) { if (selectedId.current === recipientId) setSendError(playerError(failure, ui("feedback.could_not_send_message"))); }
     finally { sending.current = false; setBusy(false); }
   }
-  useNotificationAction(session, initialFriendId&&friendsLoaded?{kind:'friend',otherUserId:initialFriendId}:null,transport?.notificationRoot);
-  useNotificationAction(session, selected && viewedConversation===selected.user_id ? {kind:'direct',otherUserId:selected.user_id} : null,transport?.notificationRoot);
+  useNotificationAction(session, visibleActivity && initialFriendId&&friendsLoaded?{kind:'friend',otherUserId:initialFriendId}:null,transport?.notificationRoot);
+  useNotificationAction(session, visibleActivity && selected && viewedConversation===selected.user_id ? {kind:'direct',otherUserId:selected.user_id} : null,transport?.notificationRoot);
   const available = !!selected && snapshot.friends.some(friend=>friend.user_id===selected.user_id);
   const visibleFriends = onlineOnly ? snapshot.friends.filter(player => snapshot.online_friend_ids?.includes(player.user_id)) : snapshot.friends;
   const friendSearch = friendQuery.trim().toLocaleLowerCase();
@@ -309,7 +309,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
         {!available && <Text style={styles.detail}>{ui("social.friend_unavailable")}</Text>}
         <CommunityRulesEntry session={session} />
         <ChatComposer onComposeActivity={chatScroll.showLatest} value={draft} onChange={value => setDrafts(current => ({ ...current, [selected.user_id]: value }))}
-          onSend={() => void send()} disabled={busy || !available || outgoing.blocked} placeholder={ui("social.write_a_private_message")} label={ui("social.message_player", {player: label(selected)})} sendLabel={ui("common.send_privately")} />
+          onSend={() => void send()} disabled={busy || !available || outgoing.blockedFor(selected.user_id)} placeholder={ui("social.write_a_private_message")} label={ui("social.message_player", {player: label(selected)})} sendLabel={ui("common.send_privately")} />
       </FormFooter>}>
       <ScrollView ref={chatScroll.scroll} testID="private-chat-history" onScroll={chatScroll.onScroll} scrollEventThrottle={16} onLayout={chatScroll.followLayout} onContentSizeChange={chatScroll.followLayout} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         <Text style={[styles.detail,{textAlign:'center',marginBottom:12}]}>{ui('social.times_local')}</Text>
@@ -322,7 +322,7 @@ export function FriendsPanel({ active=true, session, transport, onlineOnly = fal
               <Text style={[styles.detail,{fontFamily:fonts.medium,fontSize:12}]}>{chatDayLabel(message.sent_at,chatNow,ui('social.today'),ui('social.yesterday'))}</Text>
               <View style={{flex:1,height:1,backgroundColor:colors.borderSubtle}}/>
             </View>}
-          <ChatMessage delivery={message.delivery} sendError={message.send_error} onRetry={message.can_retry?()=>outgoing.retry(message.retry_id!):undefined} tableStyle privateChat own={message.sender_id===session.user_id}
+          <ChatMessage delivery={message.delivery} sendError={message.send_error} onDismiss={message.delivery==='failed'?()=>outgoing.dismiss(message.retry_id!):undefined} onRetry={message.can_retry?()=>outgoing.retry(message.retry_id!):undefined} tableStyle privateChat own={message.sender_id===session.user_id}
           message={{...message,sender_name:message.sender_id===session.user_id?ui('common.you'):label(selected)}}
           action={<ReportButton menu session={session} enabled={blocking.reporting && !message.removed} scope="direct" messageId={message.id} player={{user_id:message.sender_id,display_name:label(selected)}}/>}/></View>)}
       </ScrollView>

@@ -44,9 +44,13 @@ export function MobileGameHand({ mobile, open, onToggle, docked = false, overlay
     <HandAreaBar compactLabel={cue?.title === "common.attention_review" ? ui("common.attention_review_options") : undefined} idleLabel={idleLabel} cue={cue} open={open} onToggle={onToggle} count={cardCount} attention={attention}
       instruction={myTurn ? ui("common.your_turn_action", { "action": attentionText || 'Choose an action' }) : attentionText}/>
     </Animated.View>
-    {(open || keepMounted) && (fitContent ? <View testID={`${game}-hand-content`} style={[{padding:8,paddingBottom:10},!open&&{display:'none'}]} accessibilityElementsHidden={!open} importantForAccessibility={open?'auto':'no-hide-descendants'}>{header}{children}</View> : <ScrollView scrollEnabled={!draggingCard} ref={content} style={!open && { display: 'none' }} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} testID={`${game}-hand-content`} contentContainerStyle={{ padding: 8, paddingBottom: 18 }} nestedScrollEnabled>
+    {(open || keepMounted) && <ScrollView scrollEnabled={!draggingCard} ref={content}
+      style={[fitContent && {flexGrow:0,minHeight:0}, !open && {display:'none'}]}
+      accessibilityElementsHidden={!open} importantForAccessibility={open?'auto':'no-hide-descendants'}
+      testID={`${game}-hand-content`} contentContainerStyle={{padding:8,paddingBottom:fitContent?10:18}}
+      keyboardShouldPersistTaps="handled" nestedScrollEnabled>
       {header}{children}
-    </ScrollView>)}
+    </ScrollView>}
     <HandAreaOutline active={!!cue} />
   </Animated.View></>;
 }

@@ -9,7 +9,7 @@ const button = (page, name) => page.getByRole('button', {name, exact:true}).last
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   const pages = [], errors = [];
   async function player(name) {
-    const page = await browser.newPage({viewport:{width:390,height:844}});
+    const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
     pages.push(page);
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(15000);
@@ -58,6 +58,27 @@ const button = (page, name) => page.getByRole('button', {name, exact:true}).last
     assert.equal(await page.getByTestId('hatterika-room-card').count(),0);
     await page.getByRole('button',{name:/^Return to table · /i}).click();
     await page.getByTestId('hatterika-center-start').click();
+    await friend.page.getByTestId('waiting-hand-area').waitFor({state:'detached'});
+    await friend.page.getByTestId('hand-attention-collapsed').tap();
+    await friend.page.getByTestId('hatterika-tray').waitFor();
+    await friend.page.getByTestId('hand-attention-expanded').tap();
+    await page.getByTestId('collapsed-poke').tap();
+    await button(page,'Poke Ravi').tap();
+    const love = button(page,'Send Love');
+    const endpoint = '**/distributed/ephemeral';
+    await page.route(endpoint, route => route.fulfill({status:429,json:{detail:'Please wait before sending another poke.'}}), {times:1});
+    const failed = page.waitForResponse(endpoint);
+    await love.tap();
+    assert.equal((await failed).status(),429);
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Send Love"]')?.matches(':disabled,[aria-disabled="true"]'));
+    assert.equal(await page.getByTestId('poke-tools').getByRole('alert').count(),0);
+    const retry = page.waitForResponse(endpoint);
+    await love.tap();
+    const response = await retry;
+    assert.equal(response.request().postDataJSON().body.payload.recipient_user_id,friend.session.user_id);
+    assert.equal(response.status(),200);
+    await page.getByTestId('poke-tools').waitFor({state:'hidden'});
+    assert.equal(await page.getByTestId('game-social-controls').count(),0);
     await page.getByTestId('hand-attention-collapsed').waitFor();
     const theme = page.getByTestId('summary-theme-picker');
     const language = page.getByTestId('summary-language-picker');

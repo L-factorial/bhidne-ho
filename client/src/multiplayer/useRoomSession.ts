@@ -34,6 +34,13 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
   const [session, setSession] = useState<Session | null>(saved?.session || null);
   const [room, setRoom] = useState<Room | null>(saved?.room || null);
   const currentRoom = useRef(room);
+  // A confirmed membership change can outlive the navigation that requested it.
+  const navigation = useRef(0);
+  const supersededEntry = useRef<string | null>(null);
+  function supersedeNavigation() {
+    navigation.current++;
+    if(runtime?.roomCommandId) supersededEntry.current=runtime.roomCommandId;
+  }
   currentRoom.current = room;
   const [game, setGame] = useState<string | null>(saved?.game || null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
@@ -88,6 +95,7 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
       if(!live||!value)return;
       value.connectRequests(sharedRequest);value.api!.attachSocial(socialChannel);
       value.api!.recover(notice=>{
+        if(notice.command==='send-poke'||notice.command==='send-reaction')return;
         if(!live || !isCurrentSession(apiUrl, active))return;
         if(notice.command==='create-table'){
 
@@ -106,7 +114,9 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
       async function recover(){
         if(!live || !isCurrentSession(apiUrl, active))return;
         try {
-          if(value!.creationFlow)return;
+          if(AppState.currentState==='inactive'||AppState.currentState==='background'
+            || value!.creationInProgress)return;
+          const startedAt=navigation.current;
           const result=await value!.recoverRoomAction();
           if(!live || !isCurrentSession(apiUrl, active))return;
           if(result){
@@ -120,7 +130,9 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
               const controller=new AbortController();
               const target=result.room??await value!.root.reads.preview<Room>(result.roomId,controller.signal);
               if(!live || !isCurrentSession(apiUrl, active))return;
-              saveSession(apiUrl,{session:active,room:target,game:null});setRoom(target);setGame(null);
+              if(startedAt===navigation.current && supersededEntry.current!==commandId){
+                saveSession(apiUrl,{session:active,room:target,game:null});setRoom(target);setGame(null);
+              }
             } else {
               // A recovered departure only clears the matching persisted room.
               const saved=readSession(apiUrl);
@@ -283,36 +295,44 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
 
   async function joinRoom(target: Room, selectedGame: string | null = null) {
     if (!session || expired || !isCurrentSession(apiUrl, session) || (distributed && !runtime)) return false;
+    const attempt=++navigation.current;
     try {
       await roomActions.enter(session, target.room_id);
       if (!isCurrentSession(apiUrl, session)) return false;
+      if(attempt!==navigation.current){
+        if(runtime?.roomCommandId)runtime.acknowledgeRoomAction(runtime.roomCommandId);
+        return false;
+      }
       saveSession(apiUrl,{session,room:target,game:selectedGame});
       if(runtime?.roomCommandId)runtime.acknowledgeRoomAction(runtime.roomCommandId);
       if(!distributed)setStatus('connecting'); setRoom(target); setGame(selectedGame); setLeaveGameRequired(null); setError('');
       return true;
     } catch (error) {
-      setError(playerError(error, ui("feedback.could_not_enter_the_room")));
+      if(attempt===navigation.current && isCurrentSession(apiUrl,session))
+        setError(playerError(error, ui("feedback.could_not_enter_the_room")));
       return false;
     }
   }
   function enterRoom(target: Room, selectedGame: string | null = null) {
     if (!session || expired || !isCurrentSession(apiUrl, session) || (distributed && !runtime)) return false;
+    supersedeNavigation();
     saveSession(apiUrl,{session,room:target,game:selectedGame});
-    if(runtime?.roomCommandId)runtime.acknowledgeRoomAction(runtime.roomCommandId);
     if(!distributed)setStatus('connecting'); setRoom(target); setGame(selectedGame); setLeaveGameRequired(null); setError('');
     return true;
   }
   function exitRoom() {
+    supersedeNavigation();
     if (!isCurrentSession(apiUrl, session)) return false;
     connection.current?.stop(); if(!distributed)setStatus('disconnected'); setRoom(null); setGame(null); setLeaveGameRequired(null); setError('');
     if (session && !expired && isCurrentSession(apiUrl, session)) saveSession(apiUrl, { session, room: null, game: null });
   }
   async function leaveRoom() {
+    const attempt=++navigation.current;
     if (room && session && !expired) {
       try {
         await roomActions.leave(session, room.room_id);
       } catch (error) {
-        if (!isCurrentSession(apiUrl, session)) return false;
+        if (attempt!==navigation.current || !isCurrentSession(apiUrl, session)) return false;
         if (error instanceof ApiError && error.detail?.requires_leave_game) {
           setLeaveGameRequired(error.detail.match_id || null);
           setAbandonRequired(error.detail.departure_command === 'abandon');
@@ -321,32 +341,37 @@ export function useRoomSession(suppliedRoomActions: RoomActions = legacyRoomActi
         return false;
       }
     }
-    if (!isCurrentSession(apiUrl, session)) return false;
+    if (attempt!==navigation.current || !isCurrentSession(apiUrl, session)) return false;
     connection.current?.stop(); if(!distributed)setStatus('disconnected'); setRoom(null); setGame(null); setLeaveGameRequired(null); setError('');
     if (session && !expired && isCurrentSession(apiUrl, session)) saveSession(apiUrl, { session, room: null, game: null });
     if(runtime?.roomCommandId)runtime.acknowledgeRoomAction(runtime.roomCommandId);
     return true;
   }
   async function deleteRoom() {
+    const attempt=++navigation.current;
     if (!room || !session || expired) return false;
     try {
       await roomActions.remove(session, room.room_id);
-      if (!isCurrentSession(apiUrl, session)) return false;
+      if (attempt!==navigation.current || !isCurrentSession(apiUrl, session)) return false;
       connection.current?.stop(); if(!distributed)setStatus('disconnected'); setRoom(null); setGame(null); setError('');
       saveSession(apiUrl, { session, room: null, game: null });
       if(runtime?.roomCommandId)runtime.acknowledgeRoomAction(runtime.roomCommandId);
       return true;
     } catch (error) {
+      if(attempt!==navigation.current || !isCurrentSession(apiUrl,session))return false;
       setError(playerError(error, ui("feedback.could_not_delete_the_room")));
       return false;
     }
   }
   async function leaveGameAndRoom() {
+    const attempt=++navigation.current;
     if (!room || !session || !leaveGameRequired) return false;
     try {
       await request(`/test-games/${encodeURIComponent(room.room_id)}/${abandonRequired ? 'table/abandon' : 'leave'}`, session, { match_id: leaveGameRequired });
+      if(attempt!==navigation.current || !isCurrentSession(apiUrl,session))return false;
       return await leaveRoom();
     } catch (error) {
+      if(attempt!==navigation.current || !isCurrentSession(apiUrl,session))return false;
       setError(playerError(error, ui("feedback.could_not_leave_the_game")));
       return false;
     }

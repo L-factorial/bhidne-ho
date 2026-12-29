@@ -25,7 +25,7 @@ function screen(commandClient, snapshot) {
   const noop = () => {};
   const pending = {current: false};
   const refresh = vm.runInNewContext(refreshCode, {
-    commandClient, presentation, committedSnapshot, pending, transport: {snapshot},
+    DistributedGameCommandClient, commandClient, presentation, committedSnapshot, pending, transport: {snapshot},
     controller: new AbortController(), generation: {current: 1}, runtime: true,
     selectedMatch: {current: 'match'}, snapshotRef: {current: null},
     refreshing: false, refreshFailed: false, schedule: noop, setTimeout, clearTimeout,
@@ -85,3 +85,15 @@ for (const owner of ['command', 'foreground']) {
     assert.equal(state.notice, 'confirming');
   });
 }
+
+test('a new distributed table screen requests one authoritative initial snapshot', async () => {
+  const reads=[];
+  const client=new DistributedGameCommandClient(new DurableCommandClient({}),async (_,invalidate)=>{
+    reads.push(invalidate);
+    return {match_id:'match',status:'waiting'};
+  },s=>s);
+  const {refresh,state}=screen(client,async()=>assert.fail('duplicate read'));
+  await refresh();
+  assert.deepEqual(reads,[true]);
+  assert.equal(state.busy,false);
+});

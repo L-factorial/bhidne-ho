@@ -46,6 +46,15 @@ async def test_room_chat_is_atomic_ordered_deduplicated_and_replayed(database):
     assert (await executor.execute_one(lane, fence)).outcome['status'] == 'rejected'
     assert (await ingress.status(users[0], lane, rejected['command_id']))['status'] == 'rejected'
     assert len((await ChatHistory(pool).page(users[1], lane))['items']) == 1
+    await sql(pool, 'UPDATE command_lanes SET emitted_sequence=1001 WHERE lane_id=%s RETURNING lane_id', (lane,))
+    await sql(pool, '''INSERT INTO room_chat_messages
+        (id,room_id,sender_id,lane_id,sequence,command_id,text,sent_at)
+        SELECT gen_random_uuid(),room_id,sender_id,lane_id,n,'msg-'||n,'Hello',sent_at
+        FROM room_chat_messages CROSS JOIN generate_series(2,1001) n RETURNING sequence''')
+    latest = await ChatHistory(pool).page(users[1], lane, recent=1000)
+    assert latest['next_sequence'] is None
+    assert [m['sequence'] for m in latest['items']] == list(range(2,1002))
+    assert (await ChatHistory(pool).page(users[1], lane, limit=1))['next_sequence'] == 1
 
 
 async def test_admitted_chat_rechecks_membership_and_closed_room_receipts(database):

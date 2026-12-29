@@ -10,8 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { radii, fonts, useTheme } from '../theme';
 import { localChatTime } from '../chatDates';
 
-export function ChatMessage({ message, own, tableStyle = false, privateChat = false, action, delivery, onRetry, sendError }: {
-  delivery?:Delivery;onRetry?:()=>void;sendError?:string;action?: ReactNode; tableStyle?: boolean; privateChat?: boolean; message: { sender_avatar_url?: string | null; sender_name: string; text: string; removed?: boolean; sent_at: number }; own: boolean;
+export function ChatMessage({ message, own, tableStyle = false, privateChat = false, action, delivery, onRetry, onDismiss, sendError }: {
+  delivery?:Delivery;onRetry?:()=>void;onDismiss?:()=>void;sendError?:string;action?: ReactNode; tableStyle?: boolean; privateChat?: boolean; message: { sender_avatar_url?: string | null; sender_name: string; text: string; removed?: boolean; sent_at: number }; own: boolean;
 }) {
   const { colors: c } = useTheme();
   const { t } = useTranslation();
@@ -21,7 +21,7 @@ export function ChatMessage({ message, own, tableStyle = false, privateChat = fa
     {(delivery==='sending'||delivery==='confirming')&&<MessageSendingBorder confirming={delivery==='confirming'}/>}
     <View testID="chat-sender" style={{ width: 60, alignItems: 'center', justifyContent: 'center', gap: 3, flexShrink: 0 }}>
       <PlayerAvatar size={24} uri={message.sender_avatar_url||undefined}/>
-      <Text style={{ textAlign: 'center', width: '100%', color: c.accent, fontFamily: fonts.medium, fontSize: 11 }}>{message.sender_name}{own && message.sender_name !== t('chat.you') ? ` (${t('chat.you')})` : ''}</Text>
+      <Text style={{ textAlign: 'center', width: '100%', color: c.accent, fontFamily: fonts.medium, fontSize: 11 }}>{message.sender_name || (own?t('chat.you'):ui('common.a_player'))}{own && !!message.sender_name && message.sender_name !== t('chat.you') ? ` (${t('chat.you')})` : ''}</Text>
     </View>
     <View style={{flex:1,minWidth:0,gap:2}}>
     <View testID="chat-message-body" style={{flexDirection:'row',alignItems:'center',minHeight:own?44:undefined,gap:4}}>
@@ -34,6 +34,12 @@ export function ChatMessage({ message, own, tableStyle = false, privateChat = fa
       {privateChat ? localChatTime(message.sent_at) : new Date(message.sent_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
     </NativeText>
     </View>
+    {own && delivery==='failed' && onDismiss && <Pressable testID="chat-dismiss" accessibilityRole="button"
+      accessibilityLabel={ui('common.dismiss_message')} onPress={onDismiss}
+      style={{alignSelf:'flex-end',flexDirection:'row',gap:6,minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}}>
+      <Ionicons name="close-circle-outline" size={20} color={c.danger}/>
+      <Text style={{color:c.danger,fontFamily:fonts.medium,fontSize:12}}>{ui('common.dismiss_message')}</Text>
+    </Pressable>}
     </View>
     {!own && !message.removed && action}
 

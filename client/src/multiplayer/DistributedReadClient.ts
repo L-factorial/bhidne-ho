@@ -139,7 +139,7 @@ export class DistributedReadClient {
     return this.request(`/streams/social${after ? `?after=${encodeURIComponent(after)}`:''}`,signal);
   }
   history(family: 'chat'|'social', lane: string, signal: AbortSignal) {
-    return loadSequencedHistory<HistoryItem>(after => this.request(`/history/${family}/${encodeURIComponent(lane)}?after=${after}`,signal),signal);
+    return loadSequencedHistory<HistoryItem>(after => this.request(`/history/${family}/${encodeURIComponent(lane)}?${after===0?'recent=1000&':''}after=${after}`,signal),signal);
   }
   async discover(selected: CommandTarget[], signal: AbortSignal): Promise<StreamCatalogPage> {
     if (selected.length > 16) throw Error('Selected stream bound exceeded.');
@@ -156,6 +156,10 @@ export class DistributedReadClient {
     return { items: [...lanes].sort().map(lane_id => ({lane_id})), next_lane_id: null };
   }
   // Legacy is deliberately paged separately; no invented sequence or ACK cursor.
+  inbox(before: LegacyCursor | null, signal: AbortSignal): Promise<Pick<LegacyPage,'items'|'next_before'>> {
+    const query = before ? '?'+new URLSearchParams({before_at:before.at,before_id:before.id}) : '';
+    return this.request('/ui/notifications'+query,signal);
+  }
   legacy(family: 'direct'|'notifications', other: string | null, before: LegacyCursor | null, signal: AbortSignal): Promise<LegacyPage> {
     const query = new URLSearchParams();
     if (other) query.set('other',other);

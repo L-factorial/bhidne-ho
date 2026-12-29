@@ -26,6 +26,20 @@ const {fixture}=require('./game-stats.cjs');
   await page.getByRole('button',{name:'Chat',exact:true}).first().click();
   await page.getByRole('heading',{name:'Chat with Friend One',exact:true}).waitFor();
   await acknowledged;
+  if(width===390){
+   const visibility=hidden=>page.evaluate(value=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value});
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:value?'hidden':'visible'});
+    document.dispatchEvent(new Event('visibilitychange'));
+   },hidden);
+   await visibility(true);
+   notices.push({...notices[0],id:'unseen',read:false,created_at:Date.now()});
+   await page.waitForTimeout(5500);
+   assert.ok(!reads.includes('unseen'),'hidden conversation must not acknowledge incoming messages');
+   const resumed=page.waitForRequest(r=>r.url().endsWith('/notifications/read')&&r.postDataJSON().ids.includes('unseen'));
+   await visibility(false);
+   await resumed;
+  }
   await page.getByRole('button',{name:'Close private chat',exact:true}).click();
   await page.getByRole('button',{name:/^Notifications, 1 unread$/}).waitFor();
   await page.getByRole('button',{name:/^Notifications/}).click();

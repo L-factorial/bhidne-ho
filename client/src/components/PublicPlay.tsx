@@ -139,7 +139,7 @@ export function PublicPlay({session, viewing, onOpen, onBack, practiceAlerts}: {
               <Text style={{color:c.accent,fontFamily:fonts.medium,fontSize:32,textAlign:'center'}}>{time}</Text>
             </>}
             {status==='offered' && button(ui('rooms.public_ready'),()=>void send('accept',{game,id:state.offer_id}),false,remaining===0)}
-            {status!=='starting' && button(ui(status==='offered'?'common.decline':'rooms.public_cancel'),()=>void send(
+            {(status!=='starting' || state.can_cancel_start) && button(ui(status==='offered'?'common.decline':'rooms.public_cancel'),()=>void send(
               status==='offered'?'decline':'leave',{game,id:status==='offered'?state.offer_id:state.request_id}),true)}
           </>}
         </View>;

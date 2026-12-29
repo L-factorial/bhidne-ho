@@ -54,6 +54,10 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8108';
    const calls=[];
    await replay.context.route(site+'/test-games/room/table/next-match',async route=>{calls.push(['next-match',route.request().postDataJSON()]);await route.fulfill({json:next});});
    await replay.context.route(site+'/test-games/room/start',async route=>{calls.push(['start',route.request().postDataJSON()]);await route.fulfill({status:409,json:{detail:'Start rejected'}});});
+   if(kind==='marriage'){
+    await replay.page.getByRole('button',{name:'Table menu',exact:true}).click();
+    await replay.page.getByRole('button',{name:'Players & waiting queue',exact:true}).click();
+   }
    await replay.page.getByRole('button',{name:'Play again',exact:true}).click();
    await replay.page.getByRole('button',{name:'Start game',exact:true}).waitFor();
    assert.deepEqual(calls.map(c=>c[0]),['next-match','start']);assert.equal(calls[1][1].match_id,'next-fixture');

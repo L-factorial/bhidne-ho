@@ -333,7 +333,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
     </View>
     <GameRules snapshot={snapshot} visible={rulesOpen} onClose={() => setRulesOpen(false)} />
     <MarriageDetails busy={busy} error={uiLabel(error, 'feedback')} onSave={onSave} snapshot={snapshot} section={details} onClose={() => setDetails(null)} />
-    {!snapshot.public_play && !ended && poke !== undefined && <PokeComposer recipient={poke} recipientName={snapshot.players?.find(p => p.player_id === poke)?.display_name} connected={social.connected} phrases={social.phrases} onSave={social.save}
+    {!snapshot.public_play && !ended && poke !== undefined && <PokeComposer key={snapshot.players?.find(p => p.player_id === poke)?.user_id} recipient={poke} recipientName={snapshot.players?.find(p => p.player_id === poke)?.display_name} connected={social.connected} phrases={social.phrases} onSave={social.save}
       onSend={text => social.send(poke, text)} onClose={() => setPoke(undefined)} />}
   </View>;
 }

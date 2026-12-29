@@ -15,7 +15,8 @@ export async function loadSequencedHistory<T extends { id: string; sequence: num
       if (!item || typeof item.id !== 'string' || !item.id || records.has(item.id)
           || !Number.isSafeInteger(item.sequence) || item.sequence <= last) throw new Error('Invalid history order.');
       records.set(item.id, item); last = item.sequence;
-      if (records.size > maximum) throw new Error('History exceeds materialized-view bound.');
+      // Older servers may ignore the recent window and return forward pages.
+      if (records.size > maximum) records.delete(records.keys().next().value!);
     }
     if (result.next_sequence === null) return [...records.values()];
     if (!result.items.length || result.next_sequence !== last) throw new Error('Invalid history cursor.');

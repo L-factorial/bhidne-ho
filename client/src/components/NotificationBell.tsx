@@ -1,6 +1,8 @@
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {InboxAlerts} from '../notifications/inboxAlerts';
 import {useFreshSoundEvents} from '../notifications/useFreshSoundEvents';
 import {useForegroundSound} from '../notifications/useForegroundSound';
-import {acknowledgeNotificationAction, onNotificationsAcknowledged} from '../multiplayer/useNotificationAction';
+import {acknowledgeNotificationAction, acknowledgeNotificationIds, onNotificationsAcknowledged} from '../multiplayer/useNotificationAction';
 import {AppText as Text} from './AppText';
 import { retryingError, playerError } from '../multiplayer/playerError.ts';
 import { ui, uiLabel } from '../i18n/copy.ts';
@@ -8,6 +10,8 @@ import { useUiLanguage } from '../i18n/useUiLanguage';
 import { useEffect, useRef, useState } from 'react';
 import {Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import {runtimeRequest} from '../multiplayer/RuntimeRequests';
+import type {LegacyCursor} from '../multiplayer/DistributedReadClient';
 import { request } from '../multiplayer/api';
 import type { Session } from '../multiplayer/session';
 import { radii, fonts, useTheme, useThemedStyles, type ThemeColors } from '../theme';
@@ -19,7 +23,7 @@ type FriendSnapshot = { incoming: Player[] };
 type TableInvitation = { room_notification?:boolean; id: string; room_id: string; room_name: string; match_id: string; table_name: string; game_type: 'callbreak' | 'marriage' | 'flush' | 'hatterika'; inviter_id: string; inviter?: Player; created_at: number; seated: number; capacity: number; seat_available: boolean };
 type RoomInvitation = { id: string; room_id: string; room_name: string; inviter_id: string; inviter?: Player };
 
-const playerName = (player: Player) => player.display_name || player.username || player.user_id;
+const playerName = (player: Player) => player.display_name || player.username || ui('common.a_player');
 
 export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActivity, practiceAlerts }: {
   practiceAlerts?: import('../practice/alerts').PracticeAlerts;
@@ -27,7 +31,9 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
   useUiLanguage();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const compact = useWindowDimensions().width < 900;
+  const {width,height}=useWindowDimensions();
+  const insets=useSafeAreaInsets();
+  const compact=width<900 || height<600;
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
   const [tableInvitations, setTableInvitations] = useState<TableInvitation[]>([]);
@@ -36,14 +42,21 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
   const refreshVersion = useRef(0);
   const {play:playSound}=useForegroundSound();
   const freshInvitations=useFreshSoundEvents(session.token);
+  const inboxAlerts=useRef(new InboxAlerts());
   const freshDirectChat=useFreshSoundEvents(session.token);
   const [clearing, setClearing] = useState(false);
+  const [before,setBefore]=useState<LegacyCursor|null>(null);
+  const [pages,setPages]=useState(1);
+  const [loadingMore,setLoadingMore]=useState(false);
+  useEffect(()=>{if(!open)setPages(1);},[open]);
 
   async function refresh(signal?: AbortSignal) {
     const version = refreshVersion.current;
     try {
-      const [value, friends, invitations, rooms] = await Promise.all([
-        request<Notification[]>('/notifications', session, undefined, signal),
+      const [inbox, friends, invitations, rooms] = await Promise.all([
+        runtimeRequest(session)
+          ? request<{items:Notification[];before:LegacyCursor|null}>('/notifications?pages='+pages,session,undefined,signal)
+          : request<Notification[]>('/notifications',session,undefined,signal).then(items=>({items,before:null})),
         request<FriendSnapshot>('/friends', session, undefined, signal),
         request<TableInvitation[]>('/test-games/invitations', session, undefined, signal),
         request<RoomInvitation[]>('/room-invitations', session, undefined, signal),
@@ -51,6 +64,10 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
       const requests = friends.incoming.map(actor => ({ id: `request:${actor.user_id}`, kind: 'friend_request' as const,
         actor, created_at: Date.now(), read: false }));
       if (!signal?.aborted && version === refreshVersion.current) {
+        const value=inbox.items;
+        const alertChats=inboxAlerts.current.eligible(session.token,value,!!inbox.before)
+          .filter(item=>!item.read && item.kind==='chat');
+        setBefore(inbox.before);
         practiceAlerts?.inbox([
           ...invitations.filter(i=>!i.room_notification).map(i=>({
             kind:'invite' as const,id:'table:'+i.id,from:i.inviter&&playerName(i.inviter),name:i.table_name,
@@ -61,20 +78,20 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
             target:{roomId:i.room_id,recipientId:session.user_id,notificationKind:'room_invitation',eventId:'room:'+i.id},
           })),
           ...requests.map(r=>({kind:'friend' as const,id:r.id,from:playerName(r.actor)})),
-          ...value.filter(n=>!n.read&&n.kind==='chat').map(n=>({
+          ...alertChats.map(n=>({
             kind:'chat' as const,id:'chat:'+(n.payload?.source_id??n.id),from:playerName(n.actor),
           })),
         ]);
         const ids=[...invitations.map(i=>`table:${i.id}`),...rooms.map(i=>`room:${i.id}`)];
         const fresh=freshInvitations(ids);
         if(fresh?.length)playSound('invitation',`invite:${session.user_id}:${fresh.at(-1)}`);
-        const chats=value.filter(item=>!item.read&&item.kind==='chat'&&item.payload?.scope==='direct');
+        const chats=alertChats.filter(item=>item.payload?.scope==='direct');
         const freshChat=freshDirectChat(chats.map(item=>item.payload?.source_id??item.id));
         if(freshChat.length)playSound('chat',`chat:${freshChat.at(-1)}`);
         setItems([...requests, ...value.filter(item => !item.read && item.kind !== 'friend_request')]); setTableInvitations(invitations); setRoomInvitations(rooms); setError(''); }
     } catch (failure) {
       if (!signal?.aborted) setError(retryingError(failure, ui("feedback.could_not_load_notifications")));
-    }
+    } finally {if(!signal?.aborted)setLoadingMore(false);}
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -82,11 +99,11 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
     async function poll() { await refresh(controller.signal); if (!controller.signal.aborted) timer = setTimeout(poll, 5000); }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [session.token]);
+  }, [session.token,pages]);
 
   useEffect(()=>onNotificationsAcknowledged((account,ids)=>{
     if(account.user_id!==session.user_id||account.token!==session.token)return;
-    refreshVersion.current++;setItems(current=>current.filter(item=>!ids.includes(item.id)));
+    refreshVersion.current++;setError('');setItems(current=>current.filter(item=>!ids.includes(item.id)));
   }),[session.user_id,session.token]);
 
   async function markAllRead() {
@@ -94,10 +111,14 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
     setClearing(true);
     refreshVersion.current++;
     try {
-      await request('/notifications/read', session, {});
-      refreshVersion.current++;
-      setItems(current => current.filter(item => item.kind === 'friend_request'));
-      setError('');
+      const ids=items.filter(item=>!item.read && item.kind!=='friend_request').map(item=>item.id);
+      if(before){
+        const query=new URLSearchParams(before);
+        const older=await request<string[]>('/notifications/older?'+query,session);
+        for(const id of older)ids.push(id);
+      }
+      await acknowledgeNotificationIds(session,ids);
+      setBefore(null);setPages(1);
     } catch (failure) { setError(playerError(failure, ui("feedback.could_not_update_notifications"))); }
     finally { setClearing(false); }
   }
@@ -130,6 +151,11 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
   }
   function openActivity(item:Notification){
     setOpen(false);
+    if(item.kind!=='friend_request'){
+      void acknowledgeNotificationIds(session,[item.id]).catch(failure=>{
+        setError(playerError(failure,ui('feedback.could_not_update_notifications')));
+      });
+    }
     onOpenActivity?.({roomId:item.payload?.scope==='direct'?'':item.payload?.room_id??'',
       matchId:item.kind.startsWith('settlement_')?undefined:item.payload?.match_id,otherUserId:item.payload?.scope==='direct'||item.kind.startsWith('friend_')?item.actor.user_id:undefined,
       scope:item.payload?.scope as Invitation['scope'],gameId:item.payload?.game_id,notificationKind:item.kind,eventId:item.id,recipientId:session.user_id});
@@ -158,13 +184,13 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
       {!!unread && <View style={styles.badge}><Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text></View>}
     </Pressable>
     <Modal visible={open} transparent animationType={compact ? 'slide' : 'fade'} onRequestClose={() => setOpen(false)}>
-      <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-        <Pressable accessibilityViewIsModal style={[styles.sheet, !compact && styles.desktopSheet]} onPress={() => {}}>
+      <Pressable style={[styles.backdrop,{paddingLeft:insets.left,paddingRight:insets.right,paddingTop:insets.top}]} onPress={() => setOpen(false)}>
+        <Pressable accessibilityViewIsModal style={[styles.sheet, compact ? {paddingBottom:Math.max(20,insets.bottom),maxHeight:height<600?'100%':'90%'} : styles.desktopSheet]} onPress={() => {}}>
           <View style={styles.headingRow}>
-            <View><Text accessibilityRole="header" style={styles.title}>{ui("common.notifications")}</Text><Text style={styles.detail}>{ui("social.requests_and_social_updates")}</Text></View>
+            <View style={{flexShrink:1}}><Text accessibilityRole="header" style={styles.title}>{ui("common.notifications")}</Text><Text style={styles.detail}>{ui("social.requests_and_social_updates")}</Text></View>
             <Pressable accessibilityRole="button" accessibilityLabel={ui("common.close_notifications")} onPress={() => setOpen(false)} style={styles.close}><Text style={styles.link}>{ui("common.close")}</Text></Pressable>
           </View>
-          {clearable && <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:16}}><Pressable disabled={clearing} accessibilityRole="button" onPress={() => void markAllRead()} style={styles.markRead}><Text style={styles.link}>{ui("common.mark_all_as_read")}</Text></Pressable><Pressable accessibilityRole="button" disabled={clearing} onPress={() => void markAllRead()} style={styles.markRead}><Text style={styles.link}>{ui("common.clear_notifications")}</Text></Pressable></View>}
+          {clearable && <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',columnGap:8,rowGap:0}}><Pressable disabled={clearing} accessibilityRole="button" onPress={() => void markAllRead()} style={styles.markRead}><Text style={styles.link}>{ui("common.mark_all_as_read")}</Text></Pressable><Pressable accessibilityRole="button" disabled={clearing} onPress={() => void markAllRead()} style={styles.markRead}><Text style={styles.link}>{ui("common.clear_notifications")}</Text></Pressable></View>}
           {pending && <Text style={styles.detail}>{ui("common.pending_notifications_help")}</Text>}
           <ScrollView style={styles.list}>
             {!items.length && !tableInvitations.length && !roomInvitations.length && <View style={styles.empty}><Text style={styles.name}>{ui("common.you_re_all_caught_up")}</Text><Text style={styles.detail}>{ui("social.friend_and_room_activity_will_appear_here")}</Text></View>}
@@ -180,7 +206,7 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
                 {decisionButtons(ui("common.open_table"), accept => answerTable(invitation, accept))}
               </View>
             </View>)}
-            {items.map(item => <View key={item.id} style={[styles.notice, !item.read && styles.unread]}>
+            {items.map(item => <Pressable accessible={false} onPress={onOpenActivity && item.kind!=='friend_request' ? ()=>openActivity(item) : undefined} key={item.id} style={[styles.notice, !item.read && styles.unread]}>
               <View style={styles.avatar}><Text style={styles.avatarText}>{playerName(item.actor).slice(0, 1).toUpperCase()}</Text></View>
               <View style={styles.noticeContent}><Text style={styles.name}>{playerName(item.actor)} {item.kind === 'settlement_requested' ? ui('ledger.settlement_requested') : item.kind === 'settlement_accepted' ? ui('ledger.settlement_accepted') : item.kind === 'friend_request' ? ui("social.sent_you_a_connection_request") : item.kind === 'friend_accepted' ? ui("social.accepted_your_connection_request") : item.kind === 'chat' ? ui("social.sent_you_a_chat_message") : item.kind === 'poke' ? ui("social.poked_you") : ui("social.declined_your_connection_request")}</Text>
                 <Text style={styles.detail}>{[item.payload?.room_name,item.payload?.table_name,item.payload?.amount].filter(value => value !== undefined && value !== '').join(" · ")}</Text><Text style={styles.detail}>{new Date(item.created_at).toLocaleString()}</Text>
@@ -194,7 +220,11 @@ export function NotificationBell({ session, onOpenTable, onOpenRoom, onOpenActiv
                   <Path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
                 </Svg>
               </Pressable>}
-            </View>)}
+            </Pressable>)}
+            {!!before && <Pressable accessibilityRole="button" disabled={clearing||loadingMore}
+              style={styles.markRead} onPress={()=>{setLoadingMore(true);setPages(n=>n+1);}}>
+              <Text style={styles.link}>{ui('safety.load_more')}</Text>
+            </Pressable>}
           </ScrollView>
           {!!error && <Text activity accessibilityRole="alert" style={styles.error}>{uiLabel(error, 'feedback')}</Text>}
         </Pressable>
@@ -211,7 +241,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   desktopSheet: { width: 420, maxHeight: 560, alignSelf: 'flex-end', marginRight: 28, marginBottom: 28, borderRadius: radii.large },
   headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }, title: { fontFamily: fonts.display, fontSize: 24, color: colors.text },
   detail: { fontFamily: fonts.body, fontSize: 11, lineHeight: 18, color: colors.textMuted }, close: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }, link: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent },
-  markRead: { alignSelf: 'flex-end', minHeight: 40, justifyContent: 'center' }, list: { maxHeight: 440 }, notice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, borderBottomWidth: 1, borderColor: colors.border },
+  markRead: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' }, list: { maxHeight: 440, flexShrink:1, minHeight:0 }, notice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, borderBottomWidth: 1, borderColor: colors.border },
   unread: { backgroundColor: colors.surfaceSelected, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: radii.medium }, avatar: { width: 36, height: 36, borderRadius: radii.large, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }, avatarText: { fontFamily: fonts.medium, color: colors.accent },
   name: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, color: colors.text }, empty: { paddingVertical: 36, alignItems: 'center', gap: 5 }, error: { color: colors.danger, fontFamily: fonts.body, fontSize: 11 },
   noticeContent: {flex:1,minWidth:0},

@@ -64,7 +64,7 @@ const site = process.env.TEST_WEB_URL || 'http://127.0.0.1:8098';
         assert.equal(pokeCommands.at(-1).payload.reaction,'clap');
       }
       socket.send(JSON.stringify({type:'TABLE_REACTION',id:'incoming-reaction',room_id:'room',match_id:snapshot.match_id,sender_id:'u1',sender_name:'Player 2',sender_player_id:2,recipient_id:'u0',recipient_player_id:1,reaction:'clap',expires_at:Date.now()+4500}));
-      await page.getByTestId('table-reaction-catch').getByText('Player 2 sent you clap!',{exact:true}).waitFor();
+      await page.getByTestId('table-reaction-catch').getByText('Player 2 sent you Clap!',{exact:true}).waitFor();
       assert.equal(pokeCommands.length,6);
       assert.deepEqual(gameplay,[],'poking must never send a gameplay action');
       assert.deepEqual(errors,[]);

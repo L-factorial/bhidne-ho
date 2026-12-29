@@ -44,7 +44,13 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8139';
   await page.screenshot({path:`/private/tmp/${kind}-chat-sending-border.png`});
   await confirm('Instant bubble');await page.getByTestId('chat-sending-border').waitFor({state:'hidden'});
   await input.fill('Retry bubble');await send.click();await waitRequest();
-  const timeBefore=await page.getByTestId('outgoing-chat-message').getByTestId('chat-message-time').boundingBox();
+  // The history may still be scrolling to the new message. Measure both
+  // rectangles in one frame so list movement cannot look like a layout shift.
+  const timestampOffset=()=>page.getByTestId('outgoing-chat-message').evaluate(el=>{
+    const bubble=el.getBoundingClientRect(),time=el.querySelector('[data-testid="chat-message-time"]').getBoundingClientRect();
+    return {x:time.x-bubble.x,y:time.y-bubble.y};
+  });
+  const timeBefore=await timestampOffset();
   const failed=held;held=null;await failed.fulfill({status:429,json:{detail:'Try again shortly'}});
   await page.getByTestId('chat-retry').waitFor();
   const bubble=page.getByTestId('outgoing-chat-message');
@@ -53,7 +59,8 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8139';
   const body=await bubble.getByTestId('chat-message-body').boundingBox(),time=await bubble.getByTestId('chat-message-time').boundingBox();
   assert.ok(Math.abs(retry.y+retry.height/2-(body.y+body.height/2))<2,'retry is centered above the timestamp');
   assert.ok(retry.y+retry.height<=time.y,'retry stays above timestamp');
-  assert.ok(Math.abs(time.x-timeBefore.x)<1&&Math.abs(time.y-timeBefore.y)<1,'retry does not displace time');
+  const timeAfter=await timestampOffset();
+  assert.ok(Math.abs(timeAfter.x-timeBefore.x)<1&&Math.abs(timeAfter.y-timeBefore.y)<1,'retry does not displace time');
   assert.ok(retry.x>sender.x+sender.width,'retry is on the right');
   assert.ok(!/Sending|Confirming|Not sent/.test(await bubble.innerText()),'no visible sending status text');
   await page.screenshot({path:`/private/tmp/${kind}-chat-retry.png`});
@@ -61,6 +68,15 @@ const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8139';
   assert.equal(await list.getByText('Retry bubble',{exact:true}).count(),1);
   await confirm('Retry bubble');await page.getByTestId('chat-sending-border').waitFor({state:'hidden'});
   assert.equal(await page.getByTestId('chat-retry').count(),0);assert.equal(requests,3);assert.deepEqual(errors,[]);
+  await input.fill('Rejected text');await send.click();await waitRequest();
+  const rejected=held;held=null;await rejected.fulfill({status:422,json:{detail:'Invalid message'}});
+  await page.getByTestId('chat-dismiss').waitFor();
+  await input.fill('Corrected text');await send.click();await waitRequest();
+  await confirm('Corrected text');await page.getByTestId('chat-sending-border').waitFor({state:'hidden'});
+  await page.getByTestId('chat-dismiss').click();
+  assert.equal(await list.getByText('Rejected text',{exact:true}).count(),0);
+  assert.equal(await list.getByText('Corrected text',{exact:true}).count(),1);
+  assert.equal(requests,5);assert.deepEqual(errors,[]);
   await context.close();console.log(`PASS ${kind}: immediate bubble, cleared input, animated border, scroll visibility, failed retry and no duplicates.`);
  }
 }finally{await browser.close();}})().catch(error=>{console.error(error);process.exitCode=1;});

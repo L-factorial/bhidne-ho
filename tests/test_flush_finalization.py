@@ -15,6 +15,15 @@ from test_game_departure import restore, run
 from test_game_lane_executor import command
 
 
+async def assert_projection(pool, actual, expected):
+    # The reference store and the worker insert independently. Verify each
+    # projected timestamp against its own durable row, including after replay.
+    dates = {game_id.hex: created.isoformat() for game_id, created in
+             (await pool.execute("SELECT game_id, created_at FROM ledger_games WHERE room_id='room'")).rows}
+    projected = [{**row, 'created_at': dates[row['game_id']]} for row in expected]
+    assert sorted(actual, key=lambda g: g['game_id']) == sorted(projected, key=lambda g: g['game_id'])
+
+
 async def restart(database, game, inbox, lane, actor=None):
     for name in ('lock', 'start'):
         assert (await table_action(database, game, inbox, lane, name, actor=actor))[0]['status'] == 'accepted'
@@ -50,10 +59,12 @@ async def test_flush_settlement_preserves_legacy_identity_and_historical_users(d
         assert (await pool.execute('SELECT count(*) FROM ledger_games')).rows == [(0,)]
         await pool.execute("UPDATE room_ownership SET runtime_status='serving'")
         assert await worker.execute(identity, fence) == 'projected'
-        assert await worker.ledger.room_games('room') == expected
+        actual = await worker.ledger.room_games('room')
+        await assert_projection(pool, actual, expected)
         assert expected[0]['game_id'] == uuid5(NAMESPACE_URL, f'bhidne-ho:{game.match_id}:flush:1').hex
         assert {r['player_id'] for r in expected[0]['amounts']} == set(users[:2])
         assert await worker.execute(identity, fence) == 'already_completed'
+        assert await worker.ledger.room_games('room') == actual
         assert await worker.pending(fence) == ()
         assert await store.load(game.table.table_id) == before
     finally:
@@ -93,7 +104,7 @@ async def test_multiple_rounds_settle_independently_after_restarts(database):
         for identity in reversed(jobs):
             assert await worker.execute(identity, fence) == 'projected'
         actual = await worker.ledger.room_games('room')
-        assert sorted(actual, key=lambda g: g['game_id']) == sorted(expected, key=lambda g: g['game_id'])
+        await assert_projection(pool, actual, expected)
         assert len({g['game_id'] for g in actual}) == 3
         assert (await pool.execute('SELECT count(*) FROM game_finalization_jobs WHERE completed_at IS NOT NULL')).rows == [(3,)]
     finally:

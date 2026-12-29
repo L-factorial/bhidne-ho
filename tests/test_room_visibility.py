@@ -210,7 +210,7 @@ def test_room_members_return_current_names_for_offline_accounts_and_named_guests
         assert members[friend['user_id']]['display_name'] == 'Sita Rai'
         assert members[guest['user_id']]['display_name'] == 'Ram'
         assert members[owner['user_id']]['display_name'] == 'Owner'
-        assert all(set(row) == {'user_id', 'display_name', 'username'} for row in members.values())
+        assert all(set(row) == {'user_id', 'display_name', 'username', 'avatar_url'} for row in members.values())
         client.patch('/me/profile', headers=friend_headers, json={'display_name': 'Sita Updated'})
         updated = {row['user_id']: row for row in client.get(path, headers=headers).json()}
         assert updated[friend['user_id']]['display_name'] == 'Sita Updated'

@@ -58,7 +58,7 @@ export function useRoomChat({ roomId, session, connected, onlineIds, hideWhenBlo
   const showLoadError = usePersistentNotice(!!loadError);
   const reconnecting = usePersistentNotice(!connected && !!roomId);
   const visibleError = error || (showLoadError ? loadError : '');
-  const busy=outgoing.blocked;
+  const busy=outgoing.blockedFor(roomId);
   const chatScroll=useChatScroll(`${session.token}:${roomId}`,visibleMessages.at(-1),session.user_id);
   const path = `/rooms/${encodeURIComponent(roomId)}/chat`;
   const length = Array.from(draft).length;
@@ -122,7 +122,7 @@ export function useRoomChat({ roomId, session, connected, onlineIds, hideWhenBlo
           onScroll={chatScroll.onScroll} onLayout={chatScroll.followLayout}
           onContentSizeChange={chatScroll.followLayout}>
           {!visibleMessages.length && <View style={{ paddingVertical: 32, gap: 8, alignItems: 'center' }}><Ionicons name="chatbubbles-outline" size={30} color={colors.textMuted} /><Text style={styles.heading}>{ui("social.no_messages_yet")}</Text><Text style={styles.note}>{ui("social.say_something_to_get_the_table_going")}</Text></View>}
-          {visibleMessages.map(message => <ChatMessage delivery={message.delivery} sendError={message.send_error} onRetry={message.can_retry?()=>outgoing.retry(message.retry_id!):undefined} tableStyle key={message.id} message={message} own={message.sender_id === session.user_id} action={<ReportButton menu session={session} enabled={blocking.reporting} scope="chat" messageId={message.id} player={{user_id: message.sender_id, display_name: message.sender_name}} />} />)}
+          {visibleMessages.map(message => <ChatMessage delivery={message.delivery} sendError={message.send_error} onDismiss={message.delivery==='failed'?()=>outgoing.dismiss(message.retry_id!):undefined} onRetry={message.can_retry?()=>outgoing.retry(message.retry_id!):undefined} tableStyle key={message.id} message={message} own={message.sender_id === session.user_id} action={<ReportButton menu session={session} enabled={blocking.reporting} scope="chat" messageId={message.id} player={{user_id: message.sender_id, display_name: message.sender_name}} />} />)}
         </ScrollView>
         {reconnecting && <Text style={styles.note}>{t('chat.reconnecting')}</Text>}
         {!!visibleError && <Text activity accessibilityRole="alert" style={styles.error}>{visibleError}</Text>}

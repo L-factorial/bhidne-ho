@@ -71,7 +71,8 @@ export function TableSocialProvider({ handControlsOnly, requestedChatId, childre
   const root = useRef<View>(null), anchorNode = useRef<View | null>(null);
   const seats = useRef(new Map<number, View>());
   const [registerSeat] = useState(() => (id: number, node: View | null) => { if (node) seats.current.set(id, node); else seats.current.delete(id); });
-  const [targetPlayer, setTargetPlayer] = useState<number | null>(null);
+  const [target, setTargetPlayer] = useState<{player_id:number; user_id:string} | null>(null);
+  const targetPlayer = target?.player_id ?? null;
   const [sendingPoke, setSendingPoke] = useState(false);
   const [punchline, setPunchline] = useState('');
   const [flights, setFlights] = useState<ReactionFlight[]>([]);
@@ -102,7 +103,11 @@ export function TableSocialProvider({ handControlsOnly, requestedChatId, childre
   const eligible = (id: number) => enabled && id !== snapshot.your_player_id && players.some(p => p.player_id === id)
     && (!snapshot.table || snapshot.table.seated_players.some(p => p.seat_id === id));
   useEffect(() => { if (!enabled) { setPokeMode(false); setTargetPlayer(null); } }, [enabled]);
-  useEffect(() => { if (targetPlayer !== null && !eligible(targetPlayer)) setTargetPlayer(null); }, [targetPlayer, enabled, snapshot]);
+  const targetAvailable = !!target && eligible(target.player_id)
+    && players.some(p => p.player_id === target.player_id && p.user_id === target.user_id);
+  useEffect(() => {
+    if (target && !targetAvailable) setTargetPlayer(null);
+  }, [target, targetAvailable]);
   useEffect(() => {
     if (!channel || !connected || !snapshot.room_id || snapshot.status === 'ended') { setFlights([]); return; }
     const roomId = snapshot.room_id;
@@ -222,18 +227,27 @@ export function TableSocialProvider({ handControlsOnly, requestedChatId, childre
   },[requestedChatId,connected,canRead,expanded]);
   function poke(id: number) {
     setPokeMode(false);
-    if (eligible(id)) { setError(''); setTargetPlayer(id); }
+    const player = players.find(p => p.player_id === id);
+    if (player && eligible(id)) { setError(''); setTargetPlayer({player_id:id, user_id:player.user_id}); }
   }
   async function sendReaction(reaction: ReactionId | 'punchline') {
-    const id = targetPlayer;
-    if (id === null) return;
-    if (!eligible(id) || !channel || !snapshot.match_id || pokePending.current) return;
+    if (!targetAvailable || !channel || !snapshot.match_id || pokePending.current) return;
     const text = punchline.replace(/\s+/g, ' ').trim();
     if (reaction === 'punchline' && (!text || Array.from(text).length > PUNCHLINE_LIMIT)) return;
     pokePending.current = true; setSendingPoke(true);
     setError('');
-    try { await channel.request('TABLE_POKE_SEND', snapshot.match_id, {recipient_player_id:id,reaction,...(reaction === 'punchline' ? {text} : {})}, lifetime.current.signal); if (!lifetime.current.signal.aborted) { setPokeSent(true); setTargetPlayer(null); setPokeMode(false); setPunchline(''); } }
-    catch (failure) { if (!lifetime.current.signal.aborted) setError(playerError(failure)); }
+    try {
+      await channel.request('TABLE_POKE_SEND', snapshot.match_id, {
+        recipient_player_id:target.player_id, reaction,
+        ...(channel.transport ? {recipient_user_id:target.user_id} : {}),
+        ...(reaction === 'punchline' ? {text} : {}),
+      }, lifetime.current.signal);
+      if (!lifetime.current.signal.aborted) {
+        setPokeSent(true); setTargetPlayer(null); setPokeMode(false); setPunchline('');
+      }
+    } catch {
+      // Pokes are best effort. Keep the selection and draft without a chat banner or success tick.
+    }
     finally { pokePending.current = false; if (!lifetime.current.signal.aborted) setSendingPoke(false); }
   }
   async function send() {

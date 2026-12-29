@@ -3,6 +3,7 @@ import {useRef,useState} from 'react';
 import {Pressable,View} from 'react-native';
 import {AppText as Text} from './AppText';
 import {CommunityRulesEntry} from './moderation/CommunityRules';
+import {FormFooter} from './FormFooter';
 import {RoomSheet} from './RoomSheet';
 import {FormInput} from './FormInput';
 import {useInviteSuggestions} from '../multiplayer/useInviteSuggestions';
@@ -34,9 +35,9 @@ export function TableInviteSheet({session,roomId,matchId,visible,onClose,positio
     finally{submitting.current=false;setBusy(false);}
   }
   return <RoomSheet visible={visible} title={ui('rooms.invite_players')} onClose={onClose} testID="table-invite-sheet"
-    footer={<Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.send_invitations')} disabled={busy||!selected.length||!!query.trim()} accessibilityState={{disabled:busy||!selected.length||!!query.trim()}} onPress={()=>void send()} style={{...button,backgroundColor:c.primary,alignItems:'center',opacity:busy||!selected.length||!!query.trim()?0.55:1}}>
+    footer={<FormFooter><Pressable accessibilityRole="button" accessibilityLabel={ui('rooms.send_invitations')} disabled={busy||!selected.length||!!query.trim()} accessibilityState={{disabled:busy||!selected.length||!!query.trim()}} onPress={()=>void send()} style={{...button,backgroundColor:c.primary,alignItems:'center',opacity:busy||!selected.length||!!query.trim()?0.55:1}}>
       {busy?<ActivityLine />:<Text style={{color:c.onPrimary,fontFamily:fonts.medium}}>{ui('rooms.send_invitations')}</Text>}
-    </Pressable>}>
+    </Pressable></FormFooter>}>
     <Text style={{...text,color:c.textMuted}}>{ui('rooms.busy_invitation_help')}</Text>
     {!!query.trim()&&<Text style={{...text,color:c.accent}}>{ui('rooms.select_or_clear_invite_search')}</Text>}
     <FormInput accessibilityLabel={ui('rooms.find_player_to_invite')} placeholder={ui('rooms.username_or_user_id')} placeholderTextColor={c.textMuted} value={query} onChangeText={value=>{setQuery(value);setSent(false);}} editable={!busy} maxLength={64} autoCapitalize="none" autoCorrect={false} style={{...button,...text}}/>

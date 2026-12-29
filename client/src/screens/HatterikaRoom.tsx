@@ -194,7 +194,8 @@ export function HatterikaGame({
   };
   return (
     <View
-      style={{ flex: 1, paddingTop: hosted ? 0 : insets.top, paddingBottom: hosted ? 0 : insets.bottom, backgroundColor: c.background }}
+      style={{ flex: 1, ...(!hosted && mode !== 'public' && {paddingTop:insets.top,paddingBottom:insets.bottom,
+        paddingLeft:insets.left,paddingRight:insets.right}), backgroundColor: c.background }}
     >
       {active && !playing && children}
       <GameTableHeader

@@ -140,6 +140,7 @@ def test_read_routes_bind_actor_selection_cursor_and_bounds():
         async def recipient(self,actor): calls.append((actor,'recipient'));return {'lane_id':str(uuid4())}
         async def streams(self,actor,**kw): calls.append((actor,'streams',kw));return {'items':[],'next_lane_id':None}
         async def page(self,actor,lane,**kw): calls.append((actor,'history',kw));return {'items':[],'next_sequence':None}
+        async def unread_notifications(self,actor,**kw): calls.append((actor,'unread',kw));return {'items':[],'next_before':None}
         async def legacy_notifications(self,actor,**kw): calls.append((actor,'legacy',kw));return {'source':'legacy','items':[],'next_before':None}
     app=FastAPI();i=Ingress();app.include_router(create_router(auth=Auth(),hosted=i,chat=i,social=i,gateway=Gateway(),allowed_origins=set(),reads=Reads()))
     with TestClient(app) as c:
@@ -153,6 +154,10 @@ def test_read_routes_bind_actor_selection_cursor_and_bounds():
         assert c.get('/distributed/streams/social',headers=headers).status_code==200
         assert c.get(f'/distributed/history/chat/{uuid4()}?after=3',headers=headers).status_code==200
         assert calls[-1][2]['after']==3
+        assert c.get('/distributed/ui/notifications').status_code==401
+        assert c.get('/distributed/ui/notifications?before_at=bad',headers=headers).status_code==422
+        assert c.get(f'/distributed/ui/notifications?before_at=2020-01-01Z&before_id={table}',headers=headers).status_code==200
+        assert calls[-1][2]['before']==dict(at='2020-01-01Z',id=str(table))
         assert c.get('/distributed/legacy/notifications?before_at=bad',headers=headers).status_code==422
         assert c.get('/distributed/legacy/notifications',headers=headers).json()['source']=='legacy'
         assert all(row[0].endswith('0001') for row in calls)
@@ -387,3 +392,91 @@ def test_pending_ledger_discovery_binds_actor_cursor_and_page_bounds():
         assert client.get(path + '?limit=101', headers=headers).status_code == 422
         assert client.get(path + '?after_room_id=' + 'a' * 129, headers=headers).status_code == 422
         assert len(calls) == 1 and ingress.calls == []
+
+
+def test_live_poke_status_distinguishes_authorization_from_transient_failures():
+    from app.durable_games.ephemeral import PokeRateLimited, PokeUnavailable
+    from app.durable_games.pokes import PokeConflict
+    from app.durable_games.queries import QueryAccessDenied
+
+    class RejectedPoke:
+        async def submit(self, actor, target, body):
+            raise failure()
+
+    app, ingress = FastAPI(), Ingress()
+    app.include_router(create_router(auth=Auth(), hosted=ingress, chat=ingress, social=ingress,
+                                     gateway=Gateway(), allowed_origins=set(), ephemeral=RejectedPoke()))
+    body = dict(target=dict(kind='table', room_id='room', table_id=str(uuid4())),
+                body=dict(command_id='poke', command='send-poke', payload={'text':'Hi'}))
+    with TestClient(app) as client:
+        for failure, status in [(PokeConflict, 409), (PokeRateLimited, 429),
+                                (PokeUnavailable, 503), (QueryAccessDenied, 403)]:
+            response = client.post('/distributed/ephemeral', json=body, headers={'Authorization':'Bearer valid'})
+            assert response.status_code == status
+
+
+def test_ack_after_send_disconnect_does_not_close_socket_twice(fixture, monkeypatch):
+    from starlette.websockets import WebSocket
+    client, _, gateway = fixture
+    original = WebSocket.close
+    closes = []
+
+    async def close(socket, *args, **kwargs):
+        closes.append(socket)
+        return await original(socket, *args, **kwargs)
+
+    async def disconnected(handle, seq):
+        await current[0].close(code=1001)
+        raise ValueError('Unconfirmed delivery')
+
+    current = []
+    accept = WebSocket.accept
+
+    async def capture(socket, *args, **kwargs):
+        current.append(socket)
+        await accept(socket, *args, **kwargs)
+
+    monkeypatch.setattr(WebSocket, 'accept', capture)
+    monkeypatch.setattr(WebSocket, 'close', close)
+    monkeypatch.setattr(gateway, 'acknowledge', disconnected)
+    with client.websocket_connect('/distributed/delivery') as ws:
+        ws.send_json(dict(type='AUTH',token='valid',client_id='phone'))
+        ws.receive_json()
+        ws.send_json(dict(type='SUBSCRIBE',subscription_id='mine',lane_id=str(uuid4())))
+        ws.receive_json()
+        ws.send_json(dict(type='ACK',subscription_id='mine',scanned_sequence=4))
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert len(closes) == 1 and not gateway.handles
+
+
+def test_stream_revoked_during_ack_keeps_other_subscriptions_alive(fixture, monkeypatch):
+    from app.durable_games.delivery import QueryError
+    client, _, gateway = fixture
+    subscribe = gateway.subscribe
+    callbacks = {}
+
+    async def capture(*args, **kwargs):
+        handle = await subscribe(*args, **kwargs)
+        callbacks[handle] = kwargs['on_close']
+        return handle
+
+    async def revoke(handle, seq):
+        gateway.unsubscribe(handle)
+        await callbacks[handle]('delivery_reconciliation_required')
+        raise QueryError('Delivery subscription is closed.')
+
+    monkeypatch.setattr(gateway, 'subscribe', capture)
+    monkeypatch.setattr(gateway, 'acknowledge', revoke)
+    with client.websocket_connect('/distributed/delivery') as ws:
+        ws.send_json(dict(type='AUTH',token='valid',client_id='phone'))
+        ws.receive_json()
+        for alias in ('one', 'two'):
+            ws.send_json(dict(type='SUBSCRIBE',subscription_id=alias,lane_id=str(uuid4())))
+            ws.receive_json()
+        ws.send_json(dict(type='ACK',subscription_id='one',scanned_sequence=4))
+        assert ws.receive_json() == dict(type='STREAM_CLOSED',subscription_id='one')
+        ws.send_json(dict(type='PING'))
+        assert ws.receive_json()['type'] == 'PONG'
+        assert len(gateway.handles) == 1
+    assert not gateway.handles and not gateway.acks

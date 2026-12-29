@@ -43,11 +43,19 @@ async def test_shared_table_bids_recovery_and_rematch(creation):
         assert result['status'] == ('accepted' if accepted else 'rejected'), result
         assert (await inbox.enqueue(lane, actor, body)).outcome == result
 
+    before_bid = (await checkpoints.load(table_id)).checkpoint['data']['table_revision']
     for number in range(1, 16):
         revision = 2*(number-1)
         await bid(host, number, number, revision)
         if number == 1:
             saved = await checkpoints.load(table_id)
+            assert saved.checkpoint['data']['table_revision'] > before_bid
+            for recipient, status in [(observer, 'rejected'), (host, 'accepted')]:
+                await inbox.enqueue(table, friend, dict(command_id=uuid4().hex, command='send-reaction',
+                    match_id=match, expected_revision=before_bid,
+                    payload=dict(reaction='clap', recipient_player_id=1, recipient_user_id=recipient)))
+                poke = await TableLaneExecutor(inbox).execute_one(table, fence)
+                assert poke.outcome['status'] == status, poke.outcome
             assert action(projected_view(saved.checkpoint, host, {})) is None
             assert action(projected_view(saved.checkpoint, friend, {}))[0] == 'bid'
             await bid(host, 2, 1, 0, False)
@@ -119,6 +127,12 @@ async def test_shared_invitations_multiple_tables_timeout_and_departure(creation
     await store.save(capture_checkpoint(game, table_revision=5, invitations=rebuilt.invitations),
                      expected_revision=4, fence=fence)
     assert await SessionDispatcher(inbox).dispatch_one(lane, fence)
+    late = dict(command_id=uuid4().hex, command='BID', match_id=match,
+                expected_revision=1, payload=dict(round=1, card=12))
+    await inbox.enqueue(game_lane, guest, late)
+    result = (await GameLaneExecutor(inbox).execute_one(game_lane, fence)).outcome
+    assert result['status'] == 'rejected' and 'Turn expired' in result['detail']
+    assert (await inbox.enqueue(game_lane, guest, late)).outcome == result
     assert (await TableLaneExecutor(inbox).execute_one(lane, fence)).outcome['status'] == 'accepted'
     view = await reads.game_view('room', host, match_id=match)
     assert view['hatterika']['rounds'][0]['bids'][host] == 7
