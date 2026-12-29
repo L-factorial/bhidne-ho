@@ -79,7 +79,13 @@ async function player(account:any) {
   p.request=async(path:string,body?:object,method?:any)=>{const start=performance.now();const label=path.split('?')[0].split('/').map(part=>/^(user-)?[a-f0-9-]{32,36}$/.test(part)?':id':part).join('/');try{const value=await rt.api!.request(path,a,body,hard.signal,method);inc(body||method?'ui.write.ok':'ui.read.ok');inc(`route.${method??(body?'POST':'GET')}.${label}`);return value;}catch(error){(error as any).action=path;throw error;}finally{latency('ui_action',performance.now()-start);}};
   return p;
 }
-async function roomAction(p:any,method:string,...args:any[]) {const result=await (p.rt.roomActions as any)[method](p.a,...args);p.rt.acknowledgeRoomAction(p.rt.roomCommandId);inc(`room.${method}`);return result;}
+async function roomAction(p:any,method:string,...args:any[]) {
+  const result=await (p.rt.roomActions as any)[method](p.a,...args);
+  // The runtime acknowledges successful creation before returning the room.
+  if(method!=='create')p.rt.acknowledgeRoomAction(p.rt.roomCommandId);
+  inc(`room.${method}`);
+  return result;
+}
 function close(p:any){p.rt.close();p.owner.close();active.delete(p);}
 async function scenario(group:any[],rng:()=>number,worker:number) {
   const ps:any[]=[];let room:any,v:any,stage='login';let succeeded=false;

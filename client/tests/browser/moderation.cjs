@@ -2,22 +2,25 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
 const site=process.env.TEST_WEB_URL||'http://127.0.0.1:8197';
 async function api(path,body,token){const r=await fetch(site+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{})});assert.ok(r.ok,`${path}: ${r.status}`);return r.json();}
-async function login(page,username){await page.goto(site);await page.getByRole('button',{name:'Sign in or sign up',exact:true}).click();await page.getByRole('button',{name:'Continue with username or email',exact:true}).click();await page.getByLabel('Username or email',{exact:true}).fill(username);await page.getByLabel('Password',{exact:true}).fill('Moderation-test-123');await page.getByRole('button',{name:'Sign in',exact:true}).last().click();await page.getByRole('button',{name:'Open profile',exact:true}).click();}
+async function login(page,username){await page.goto(site);await page.getByRole('button',{name:'Sign in or sign up',exact:true}).click();await page.getByRole('button',{name:'Continue with username or email',exact:true}).click();await page.getByLabel('Username or email',{exact:true}).fill(username);await page.getByLabel('Password',{exact:true}).fill('Moderation-test-123');await page.getByRole('button',{name:'Sign in',exact:true}).last().click();await page.getByRole('button',{name:'Continue to app',exact:true}).click({timeout:3000}).catch(()=>{});
+ await page.getByRole('button',{name:'Open profile',exact:true}).click();await page.getByRole('tab',{name:'Information & Support',exact:true}).click();}
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const name='report_'+Date.now(),password='Moderation-test-123';
-  const reporter=await api('/auth/signup',{username:name,password,email:'reporter@example.test',display_name:'Reporting Player'});
-  const target=await api('/auth/signup',{username:name+'_target',password,email:'target@example.test',display_name:'Reported Player'});
-  const second=await api('/auth/signup',{username:name+'_second',password,email:'second@example.test',display_name:'Second Player'});
+  const signup={password,community_rules_version:'2026-10-01'};
+  const reporter=await api('/auth/signup',{...signup,username:name,email:'reporter@example.test',display_name:'Reporting Player'});
+  const target=await api('/auth/signup',{...signup,username:name+'_target',email:'target@example.test',display_name:'Reported Player'});
+  const second=await api('/auth/signup',{...signup,username:name+'_second',email:'second@example.test',display_name:'Second Player'});
   const errors=[];
   const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
   await login(page,name);
   assert.equal(await page.getByRole('button',{name:'Moderation',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Community rules',exact:true}).first().click();
-  await page.getByRole('button',{name:'I agree to these rules',exact:true}).click();
+  await page.getByText('Community rules',{exact:true}).first().click();
   await page.getByRole('button',{name:'Rules accepted',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back',exact:true}).last().click();
+  await page.getByRole('button',{name:'Back from profile',exact:true}).click();
+  await page.getByRole('tab',{name:'Friends',exact:true}).click();
   await page.getByLabel('Find players',{exact:true}).fill('Reported Player');await page.getByRole('button',{name:'Search',exact:true}).click();
   await page.getByRole('button',{name:'Player actions · Reported Player',exact:true}).click();
   await page.getByRole('button',{name:'⚑ Report player',exact:true}).click();
@@ -55,19 +58,31 @@ async function login(page,username){await page.goto(site);await page.getByRole('
   await admin.getByRole('button',{name:'Confirm action',exact:true}).click();
   await admin.getByLabel('Moderator reason (required)',{exact:true}).waitFor({state:'hidden'});
   assert.equal((await api('/me/community-rules',null,target.token)).muted_until,null);
-  await admin.reload();await admin.getByRole('button',{name:'Open profile',exact:true}).click();await admin.getByRole('button',{name:'Moderation',exact:true}).click();
+  await admin.reload();await admin.getByRole('button',{name:'Open profile',exact:true}).click();await admin.getByRole('tab',{name:'Information & Support',exact:true}).click();await admin.getByRole('button',{name:'Moderation',exact:true}).click();
   await admin.getByRole('button',{name:'Reviewed',exact:true}).click();await group.click();
   await admin.getByText('Insufficient evidence',{exact:true}).waitFor();
+  const tab = name=>admin.getByRole('tab',{name,exact:true}).click();
+  const button = name=>admin.getByRole('button',{name,exact:true}).last().click();
+  await button('Back');
+  await tab('Account');
   await admin.getByRole('button',{name:'Choose language',exact:true}).last().click();await admin.getByRole('radio',{name:'नेपाली',exact:true}).click();
+  await tab('जानकारी र सहयोग');
+  await button('रिपोर्ट समीक्षा');
   await admin.getByRole('heading',{name:'रिपोर्ट समीक्षा',exact:true}).last().waitFor();
+  await button('फर्कने');
+  await tab('खाता');
   await admin.getByRole('button',{name:'भाषा छान्नुहोस्',exact:true}).last().click();await admin.getByRole('radio',{name:'English',exact:true}).click();
   await admin.getByRole('button',{name:'Choose theme',exact:true}).last().click();await admin.getByTestId('table-theme-heritage').click();await admin.getByRole('button',{name:'Close themes',exact:true}).last().click();
+  await tab('Information & Support');
+  await button('Moderation');
+  await button('Reviewed');
+  await group.click();
   await admin.setViewportSize({width:1280,height:900});await admin.screenshot({path:'/tmp/moderation-reviewed-desktop.png',fullPage:true});
   await admin.getByRole('button',{name:'Back',exact:true}).last().click();await admin.getByRole('button',{name:'Moderation',exact:true}).waitFor();
   const publicPage=await browser.newPage();await publicPage.goto(site+'/privacy');
-  await publicPage.getByText('We store your username, profile name, email, password hash, sessions and recovery records to operate your account. We also store friendships, blocks, invitations, chat, game points and shared game history.',{exact:true}).waitFor();
+  await publicPage.getByText('We collect account information (username, profile name, email, password hash, sessions, and recovery records), friendships, invitations, blocked users, chat messages, game scores, and shared game history.',{exact:true}).waitFor();
   await publicPage.getByRole('link',{name:'Support',exact:true}).click();
-  await publicPage.getByText('For help or an appeal, provide your username, the time of the issue and relevant details. Never send your password or recovery links.',{exact:true}).waitFor();
+  await publicPage.getByText('Never share your password, verification codes, or recovery links.',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);console.log('PASS private reporting, moderator Profile entry, grouped reports, required reasons, accept/decline, reload persistence, language/theme and Back');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
