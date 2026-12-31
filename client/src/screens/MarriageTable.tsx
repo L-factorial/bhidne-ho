@@ -143,6 +143,8 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
       <Text style={[s.buttonText, {color:gameControlText(label===ui('marriage.fold')||label===ui('marriage.confirm_fold')?'destructive':primary?'primary':'secondary',disabled)},compact && {fontSize:14,textAlign:'center',flexShrink:1}]} >{label}</Text></Pressable>;
   }
   const postMaal = !!own?.has_seen_maal;
+  // A later-turn show locks the groups immediately, but reveals Maal only after discard.
+  const awaitingMaalDiscard = !postMaal && !!own?.shown_melds.length;
   useEffect(() => { if (postMaal) setShownSection(null); }, [postMaal]);
   const manualView = postMaal || arrangement === "personal";
   const arrangementHand=availableHand.filter(card=>!declaredIds.has(card.card_id));
@@ -188,8 +190,21 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
   const drawnId = drawnCard?.card_id;
   const startCue = ended ? endedNotice : <TableStartCue snapshot={snapshot} busy={busy} onStart={onStart} onTableAction={onTableAction} onNewGame={onNewGame} />;
   const canDiscard = canAct && isTurn && social.connected && !!actions?.kinds.includes('discard');
-  const drawVisible = !own?.folded && decision === 'DRAW_REQUIRED';
+  const drawVisible = !own?.folded && decision === 'DRAW_REQUIRED' && pub?.phase === 'must_draw' && hand.length === 21;
   const canDrawFrom = (source: string) => drawVisible && !busy && social.connected && !!actions?.drawable_sources.includes(source);
+  const drawButtons = pub && (['discard', 'stock'] as const).map(source => {
+    const allowed = canDrawFrom(source);
+    const label = source === 'discard' ? ui("marriage.tap_to_take_from_discard") : ui("marriage.tap_to_take_from_deck");
+    const card = pub.top_discard;
+    return <Pressable key={source} style={s.drawSource} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{disabled: !allowed}} disabled={!allowed} onPress={() => onAction('DRAW_CARD', {source})}>
+      <View style={[s.card, {width:58,height:84}, source === 'stock' && s.cardBack, !allowed && s.disabled]}>
+        {source === 'stock' ? <MarriageCardBack/> : card ? <CompactCardFace rank={card.rank} suit={card.suit} joker={card.rank === null}/> : <Text style={s.face}>—</Text>}
+        <TurnGlow active={allowed} radius={7}/>
+      </View>
+      <Text style={s.small}>{source === 'discard' ? ui("marriage.discard_pile") : ui("marriage.deck_count", { "count": pub.stock_count })}</Text>
+    </Pressable>;
+  });
   const discardSelected = selected.length === 1 && !!actions?.discardable_card_ids.includes(selected[0]);
   const selectedCard = discardSelected ? hand.find(card => card.card_id === selected[0]) : null;
   const turnInstruction = declaring ? ui("marriage.declare_your_initial_tunnelas") : declarationsPending ? ui("marriage.waiting_for_tunnela_declarations") : decision === 'DRAW_REQUIRED' ? localMaal.key===detectionKey&&localMaal.ready&&actions?.kinds.includes('show_initial_melds') ? ui('marriage.show_then_draw') : ui("marriage.your_turn_draw_a_card")
@@ -263,19 +278,7 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
     {pub && mine && activeGame && <MarriageHandSheet toolbarHeight={toolbarHeight} preview={!!preview || !!finishPreview} onCollapsedHeight={setCollapsedHandHeight} draggingCard={draggingCard} cue={handCue} cardCount={hand.length} anchor={handAnchor} mobile={mobile} snap={snap} onSnap={tray.toggle} statusText={declaring?ui('common.attention_turn'):isTurn&&handCue?`${ui('common.attention_turn')} — ${ui(decision==='DRAW_REQUIRED'?'common.attention_draw':decision==='DISCARD_REQUIRED'?'marriage.discard_action':handCue.detail)}`:ui('common.player_s_turn',{player:name(pub.current_player_id)})} instruction={turnInstruction} attention={declaring || isTurn && !declarationsPending} header={mobileHandHeader} footer={own?.folded || preview || finishPreview ? null : discardFooter}>
     <View testID="marriage-hand-dock" style={[s.handDock, mobile && { backgroundColor: 'transparent', borderTopWidth: 0, padding: 4 }]}>
         {(!mobile || snap === 'expanded') && <View testID="marriage-hand-draw" style={s.drawSection}>
-          {(['discard', 'stock'] as const).map(source => {
-            const allowed = canDrawFrom(source);
-            const label = source === 'discard' ? ui("marriage.tap_to_take_from_discard") : ui("marriage.tap_to_take_from_deck");
-            const card = pub.top_discard;
-            return <Pressable key={source} style={s.drawSource} accessibilityRole="button" accessibilityLabel={label}
-              accessibilityState={{disabled: !allowed}} disabled={!allowed} onPress={() => onAction('DRAW_CARD', {source})}>
-              <View style={[s.card, {width:58,height:84}, source === 'stock' && s.cardBack, !allowed && s.disabled]}>
-                {source === 'stock' ? <MarriageCardBack/> : card ? <CompactCardFace rank={card.rank} suit={card.suit} joker={card.rank === null}/> : <Text style={s.face}>—</Text>}
-                <TurnGlow active={allowed} radius={7}/>
-              </View>
-              <Text style={s.small}>{source === 'discard' ? ui("marriage.discard_pile") : ui("marriage.deck_count", { "count": pub.stock_count })}</Text>
-            </Pressable>;
-          })}
+          {drawButtons}
           <View style={s.drawSource}>
             <Pressable testID="marriage-hand-maal" accessibilityRole="button" accessibilityLabel={ui(pub.maal_selected===false?'marriage.maal_empty':flippedMaal===maalKey?'marriage.tap_to_hide_the_maal':'marriage.tap_to_see_the_maal')}
               disabled={!mine.maal} accessibilityState={{disabled:!mine.maal,expanded:!!mine.maal&&flippedMaal===maalKey}} onPress={()=>setFlippedMaal(value=>value===maalKey?'':maalKey)} style={[s.card,{width:58,height:84},pub.maal_selected===false&&{backgroundColor:colors.surface,borderStyle:'dashed'},!mine.maal&&s.disabled]}>
@@ -285,12 +288,17 @@ export function MarriageTable({ snapshot, busy, error: requestError, connectionR
           </View>
         </View>}
 
-      {!own?.has_seen_maal && recordedDeclarations}
+      {awaitingMaalDiscard && <>
+        {recordedDeclarations}
+        {canDiscard && <Text testID="marriage-maal-discard-hint" style={s.text}>{ui('marriage.discard_then_see_maal')}</Text>}
+      </>}
       {declaring && <MarriageTunnelaPanel onEligibility={reportTunnela} hand={hand} visible={allRevealed&&!hidden} busy={busy} connected={social.connected} submit={onAction}/>}
       {declarationsPending && !declaring && <Text style={s.text}>{ui("marriage.declaration_recorded_waiting_for_other_players")}</Text>}
       <View testID="marriage-hand-controls" style={{display:!preview&&!finishPreview&&!(postMaal?localMarriage.key===detectionKey&&localMarriage.ready:localMaal.key===detectionKey&&localMaal.ready)?'none':'flex',flexDirection:preview||finishPreview?'column':'row',gap:6,alignItems:'stretch'}}>
         <View style={{flex:preview||finishPreview?undefined:2,minWidth:0,gap:6,flexDirection:preview||finishPreview?'column':'row'}}>{!declaring&&!own?.folded&&<>
-          {!postMaal&&!finishPreview&&<MarriageMaalPanel handAnchor={handAnchor} onEligibility={reportMaal} hand={availableHand} shown={own?.shown_melds||[]} unlocked={false} maal={null}
+          {!postMaal&&!awaitingMaalDiscard&&!finishPreview&&<MarriageMaalPanel handAnchor={handAnchor}
+            drawControls={drawVisible && <View testID="marriage-maal-draw" style={s.drawSection}>{drawButtons}</View>}
+            onEligibility={reportMaal} hand={availableHand} shown={own?.shown_melds||[]} unlocked={false} maal={null}
             playerCount={pub.players.length} enabled={canAct&&isTurn&&social.connected} visible={allRevealed&&!hidden} busy={busy} actions={actions?.kinds||[]}
             preview={preview&&!hidden} setPreview={setPreview} arrangement={arrangement==="personal"?"sequence":arrangement} error={uiLabel(error,'feedback')} submit={onAction}/>}
           {!preview&&<MarriageWinPanel hideIndicator={!postMaal} onEligibility={reportMarriage} hand={hand} shown={own?.shown_melds||[]} initialTunnelas={own?.initial_tunnelas} maal={mine.maal} route={own?.route||'unqualified'} playerCount={pub.players.length}

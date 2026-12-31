@@ -29,7 +29,7 @@ const hand=[...[2,3,4,5,6].map(r=>card(r,'S')),...[8,9,10,11,12].map(r=>card(r,'
    }
    const panel=page.getByTestId('marriage-maal-preview');await panel.waitFor();
    assert.equal(await page.getByTestId('marriage-option-label').innerText(),'Option 1/1 (5-5-3)');
-   assert.equal(await panel.getByText('Sequence / Tunnela',{exact:true}).count(),0);
+   assert.equal(await panel.getByTestId('marriage-maal-route-caption').innerText(),'Sequence / Tunnela');
    assert.equal(await panel.getByText('Sequence',{exact:true}).count(),0);
    assert.equal(await panel.getByText('Tunnela',{exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'Hide cards',exact:true}).count(),0);
@@ -52,8 +52,9 @@ const hand=[...[2,3,4,5,6].map(r=>card(r,'S')),...[8,9,10,11,12].map(r=>card(r,'
   for(const count of [3,4]){
    const f=await fixture(browser,'marriage',count,390,false,s=>{s.marriage.private.maal=null;s.marriage.public.players[0].has_seen_maal=false;s.marriage.public.players[0].route='unqualified';s.marriage.public.tunnela_declaration_pending=false;s.marriage.private.actions.kinds=['draw'];s.marriage.public.phase='must_draw';});
    const header=f.page.getByTestId('hand-attention-collapsed');if(await header.isVisible())await header.click();
-   assert.equal(await f.page.getByRole('tab',{name:'Dublee',exact:true}).count(),count>=4?1:0);
-   await f.page.getByRole('tab',{name:'Sequence / Tunnela',exact:true}).waitFor();
+   const tabs=f.page.getByTestId('marriage-view-tabs');
+   await tabs.getByRole('tab',{name:/Sequence \/ Tunnela$/}).waitFor();
+   assert.equal(await tabs.getByRole('tab',{name:/Dublee$/}).count(),count>=4?1:0);
    assert.deepEqual(f.errors,[]);await f.context.close();console.log(`PASS ${count}-player Dublee tab availability.`);
   }
  }finally{await browser.close();}

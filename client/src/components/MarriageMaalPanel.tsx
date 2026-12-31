@@ -4,17 +4,18 @@ import {CompactCardFace} from './CompactCardFace';
 import {AppText as Text} from './AppText';
 import { ui, uiLabel } from '../i18n/copy.ts';
 import { useUiLanguage } from '../i18n/useUiLanguage';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {PanResponder, Pressable, ScrollView, View} from 'react-native';
-import { maalOptions, maalRouteOptions, maalChoiceSizes, type MaalOption } from '../multiplayer/maalProgress';
+import { maalOptions, maalPages, findMaalSelection, maalChoiceSizes, type MaalChoice, type MaalOption } from '../multiplayer/maalProgress';
 import { canSubmitMarriage, marriageFace, type MarriageCard, type MarriageMeld, type MarriageView } from '../multiplayer/marriage';
 import { arrangeMarriageHand, type MarriageArrangement } from '../multiplayer/marriageArrangement';
 import { MarriageMeldCards } from './MarriageMeldCards';
 import { TurnGlow } from './TurnGlow';
 import { visualStates, radii, fonts, gameButtonStyle, useTheme } from '../theme';
 
-export function MarriageMaalPanel({ hand, shown, unlocked, maal, enabled, visible, busy, actions, preview, setPreview, arrangement, error, submit, onEligibility, playerCount, handAnchor }: {
+export function MarriageMaalPanel({ drawControls, hand, shown, unlocked, maal, enabled, visible, busy, actions, preview, setPreview, arrangement, error, submit, onEligibility, playerCount, handAnchor }: {
+  drawControls?: ReactNode;
   handAnchor?:RefObject<View|null>; playerCount:number; onEligibility?: (ready:boolean)=>void; hand: MarriageCard[]; shown: MarriageMeld[]; unlocked: boolean; maal: NonNullable<MarriageView['private']>['maal'];
   enabled: boolean; visible: boolean; busy: boolean; actions: string[]; preview: boolean; setPreview: (value:boolean)=>void;
   arrangement: MarriageArrangement; error: string; submit:(command:string,payload:object)=>void;
@@ -26,9 +27,17 @@ export function MarriageMaalPanel({ hand, shown, unlocked, maal, enabled, visibl
   const [page,setPage]=useState(0),[variant,setVariant]=useState(0),[route,setRoute]=useState<'normal'|'dublee'>('normal');
   const submitted=useRef(false);
   const stripGesture=useRef(false);
+  const previewChoice = useRef<MaalChoice | undefined>(undefined);
   useEffect(()=>{
     if(unlocked || !visible) return;
-    const task=setTimeout(()=>{setResult({key,choices:maalOptions(hand,playerCount>=4)});setPage(0);setVariant(0);setRoute('normal');},0);
+    const task=setTimeout(()=>{
+      const choices = maalOptions(hand, playerCount >= 4);
+      const selection = previewChoice.current && findMaalSelection(choices, previewChoice.current, hand);
+      setPage(selection?.page ?? 0);
+      setVariant(selection?.variant ?? 0);
+      setRoute(selection?.route ?? 'normal');
+      setResult({key, choices});
+    },0);
     return ()=>clearTimeout(task);
   },[key,unlocked,visible]);
   useEffect(()=>{if(unlocked && submitted.current){submitted.current=false;setPreview(false);}},[unlocked]);
@@ -36,9 +45,11 @@ export function MarriageMaalPanel({ hand, shown, unlocked, maal, enabled, visibl
   const allOptions=result.key===key ? result.choices : [];
   const routes=(['normal','dublee'] as const).filter(value=>allOptions.some(option=>option.choice.route===value));
   const activeRoute=routes.includes(route)?route:routes[0];
-  const groupedOptions=maalRouteOptions(allOptions,activeRoute);
-  const options=activeRoute==='dublee'?groupedOptions.flatMap(option=>option.variants.map(choice=>({choice,variants:[choice]}))):groupedOptions;
+  const options=maalPages(allOptions,activeRoute);
   const index=Math.min(page,Math.max(0,options.length-1)), option=options[index], choice=option?.variants[Math.min(variant,option.variants.length-1)];
+  useEffect(() => {
+    if (!preview || result.key === key) previewChoice.current = preview ? choice : undefined;
+  }, [preview, result.key, key, choice]);
   const choosePage=(next:number)=>{setPage(next);setVariant(0);};
   const pageGesture=useRef({blocked:true,index:0,count:0});
   pageGesture.current={blocked:busy||checking,index,count:options.length};
@@ -71,8 +82,15 @@ export function MarriageMaalPanel({ hand, shown, unlocked, maal, enabled, visibl
   const remaining=hand.filter(card=>!ids.has(card.card_id));
   const confirmation=!unlocked && <FormFooter>
     {!!error&&<Text activity accessibilityRole="alert" style={{...text,color:c.danger,textAlign:'center'}}>{uiLabel(error,'feedback')}</Text>}
-    {!!choice&&!canShow&&!busy&&<Text style={{...text,color:c.textMuted,textAlign:'center',fontSize:12}}>{ui(actions.includes('draw')?'marriage.you_can_show_after_drawing_on_your_turn':'marriage.show_on_your_turn')}</Text>}
-    {button(ui('marriage.confirm_show'),()=>{if(command&&choice&&canShow){submitted.current=true;submit(command,command==='SHOW_DUBLEES'?{pairs:choice.groups}:{melds:choice.groups});}},!canShow||checking,true)}
+    {busy || checking ? <Text accessibilityLiveRegion="polite" style={{...text,textAlign:'center'}}>
+      {ui(busy ? 'feedback.updating_game' : 'marriage.checking_maal')}
+    </Text> : drawControls && enabled && choice && !canShow ? <>
+      <Text style={{...text,textAlign:'center'}}>{ui('marriage.your_turn_draw_a_card')}</Text>
+      {drawControls}
+    </> : <>
+      {!!choice&&!canShow&&<Text style={{...text,color:c.textMuted,textAlign:'center',fontSize:12}}>{ui(actions.includes('draw')?'feedback.updating_game':'marriage.show_on_your_turn')}</Text>}
+      {button(ui('marriage.confirm_show'),()=>{if(command&&choice&&canShow){submitted.current=true;submit(command,command==='SHOW_DUBLEES'?{pairs:choice.groups}:{melds:choice.groups});}},!canShow||checking,true)}
+    </>}
   </FormFooter>;
   return <RoomSheet centerTitle containedBy={handAnchor} visible={preview} title={ui('marriage.maal_eligibility_title')} onClose={()=>setPreview(false)} closeLabel={ui('common.close_details')} testID="marriage-maal-overlay" scrollable={false} footer={confirmation}>
     <View {...pageResponder.panHandlers} onTouchEnd={()=>{stripGesture.current=false;}} onTouchCancel={()=>{stripGesture.current=false;}} style={{flex:1,minHeight:0}}>

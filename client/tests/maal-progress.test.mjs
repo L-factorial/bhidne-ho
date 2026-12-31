@@ -152,3 +152,30 @@ test('normal qualification supports 3–5 card runs and Dublee can be excluded f
   assert.deepEqual(maalRouteOptions(input,'dublee'),[input[2]]);
   assert.deepEqual(maalRouteOptions(input,undefined),[]);assert.deepEqual(input,before);
  });
+
+test('drawing an extension preserves the reviewed sequence and Tunnela, including shorter variants', async () => {
+  const {maalOptions, maalPages, findMaalSelection} = await import('../src/multiplayer/maalProgress.ts');
+  const before = [...[2,3,4,5].map(r=>card(r,'H')), ...[7,8,9].map(r=>card(r,'S')), ...triple(10,'C')];
+  const after = [...before, card(6,'H')];
+  const updated = maalOptions(after);
+  const ids = c => c.groups.map(g => [...g.card_ids].sort().join(',')).sort();
+  for (const previous of maalPages(maalOptions(before),'normal')[0].variants) {
+    const {route,page,variant} = findMaalSelection(updated,previous,after);
+    assert.deepEqual(ids(maalPages(updated,route)[page].variants[variant]),ids(previous));
+  }
+});
+
+test('a newly drawn lower deck copy keeps the same seven Dublee faces with fresh physical IDs', async () => {
+  const {maalOptions, maalPages, findMaalSelection} = await import('../src/multiplayer/maalProgress.ts');
+  const before = [2,3,4,5,6,7,8,9].flatMap(r=>[card(r,'S',1),card(r,'S',2)]);
+  const after = [...before,card(2,'S',0)];
+  const updated = maalOptions(after);
+  const faces = choice => choice.groups.map(g=>g.card_ids[0].split(':')[1]).sort();
+  for (const {choice} of maalPages(maalOptions(before),'dublee')) {
+    const {route,page,variant} = findMaalSelection(updated,choice,after);
+    const selected = maalPages(updated,route)[page].variants[variant];
+    assert.equal(route,'dublee');
+    assert.deepEqual(faces(selected),faces(choice));
+    assert.ok(!selected.groups.flatMap(g=>g.card_ids).includes('D2:2S'));
+  }
+});

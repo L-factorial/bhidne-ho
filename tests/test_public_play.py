@@ -655,3 +655,63 @@ async def test_timeout_sweep_advances_past_full_page_of_failures(database, monke
     assert (await service.state(players[0]))['hatterika']['public_misses'] == 1
     await service.tick()
     assert failed[65:] == failed[:64]
+
+
+@pytest.mark.parametrize('count,source', [(2, 'stock'), (3, 'discard'), (4, 'stock'), (5, 'discard')])
+async def test_marriage_maal_after_draw_and_reconnect(database, monkeypatch, count, source):
+    from browser_maal_fixture import deal
+
+    pool, *_ = database
+    dublee = count >= 4
+    monkeypatch.setattr('marriage.engine.deal_cards', lambda *_: deal(count, dublee))
+    service, players, match = await started(pool, 'marriage', count)
+
+    async def view(seat):
+        return (await service.state(players[seat]))['snapshot']
+
+    async def move(seat, command, **payload):
+        snapshot = await view(seat)
+        request = ReliableActionCommand(match_id=match.hex, expected_revision=snapshot['game']['revision'],
+                                        command_id=uuid4().hex, command=command, payload=payload)
+        await service.act(players[seat], request)
+        return request
+
+    for i in range(count):
+        phase = (await view(i))['marriage']['public']['declaration_phase_id']
+        await move(i, 'DECLARE_TUNNELAS', melds=[], declaration_phase_id=phase)
+    for i in range(count):
+        await move(i, 'DRAW_CARD', source='stock')
+        await move(i, 'DISCARD_CARD', card_id=(await view(i))['marriage']['private']['hand'][-1]['card_id'])
+
+    before = (await view(0))['marriage']['private']
+    assert not {'show_initial_melds', 'show_dublees'}.intersection(before['actions']['kinds'])
+    with pytest.raises(DurableGameConflict):
+        await move(1, 'DRAW_CARD', source=source)
+    draw = await move(0, 'DRAW_CARD', source=source)
+    service = PublicPlay(pool)
+    await service.act(players[0], draw)  # Lost acknowledgement, same command ID.
+    state = await service.state(players[0], check_command=draw.command_id)
+    assert state['action_confirmed']
+    drawn = state['snapshot']['marriage']['private']
+    assert len(drawn['hand']) == 22 and 'draw' not in drawn['actions']['kinds']
+    assert 'show_initial_melds' in drawn['actions']['kinds']
+    assert ('show_dublees' in drawn['actions']['kinds']) == dublee
+    with pytest.raises(DurableGameConflict):
+        await move(0, 'DRAW_CARD', source=source)
+    if dublee:
+        groups = [dict(meld_type='dublee', card_ids=[f'D0:{face}', f'D1:{face}'])
+                  for face in ('2S', '3S', '4S', '7H', '8H', '2D', '6D')]
+        show = await move(0, 'SHOW_DUBLEES', pairs=groups)
+    else:
+        groups = [dict(meld_type='pure_sequence', card_ids=[f'D0:{r}{s}' for r in (2, 3, 4)]) for s in 'SCH']
+        show = await move(0, 'SHOW_INITIAL_MELDS', melds=groups)
+    service = PublicPlay(pool)
+    await service.act(players[0], show)
+    pending = (await view(0))['marriage']['private']
+    assert pending['maal'] is None
+    assert not {'show_initial_melds', 'show_dublees'}.intersection(pending['actions']['kinds'])
+    with pytest.raises(DurableGameConflict):
+        await move(0, 'DISCARD_CARD', card_id=groups[0]['card_ids'][0])
+    await move(0, 'DISCARD_CARD', card_id=drawn['hand'][-1]['card_id'])
+    assert (await view(0))['marriage']['private']['maal']
+    assert (await view(1))['marriage']['private']['maal'] is None

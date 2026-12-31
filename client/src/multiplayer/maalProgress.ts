@@ -69,6 +69,12 @@ export type MaalOption = {choice:MaalChoice; variants:MaalChoice[]};
 const choiceKey=(choice:MaalChoice)=>choice.route+'|'+choice.groups.map(g=>g.meld_type+':'+[...g.card_ids].sort().join(',')).sort().join('|');
 export const maalChoiceSizes=(choice:MaalChoice)=>choice.groups.map(g=>g.card_ids.length).join('-');
 
+function groupSignature(choice: MaalChoice, faceKey: (id: string) => string) {
+  return choice.route + '|' + choice.groups.map(group =>
+    group.meld_type + ':' + group.card_ids.map(faceKey).sort().join(',')
+  ).sort().join('|');
+}
+
 /** Prefer the fullest feasible groups; put each unique shorter choice under one
  * parent only. Deck copies are interchangeable for eligibility, as in maalChoices.
  */
@@ -78,7 +84,6 @@ export function maalOptions(hand:MarriageCard[], allowDublee=true):MaalOption[]{
     || maalChoiceSizes(b).localeCompare(maalChoiceSizes(a)) || choiceKey(a).localeCompare(choiceKey(b)));
   const byId=new Map(hand.map(c=>[c.card_id,c]));
   const faceKey=(id:string)=>{const c=byId.get(id)!;return `${c.suit}:${c.rank}`;};
-  const signature=(choice:MaalChoice)=>choice.route+'|'+choice.groups.map(g=>g.meld_type+':'+g.card_ids.map(faceKey).sort().join(',')).sort().join('|');
   function within(child:MaalChoice,parent:MaalChoice):MaalChoice|null{
     if(child.route!==parent.route)return null;
     function match(index:number,used:Set<number>,groups:MarriageMeld[]):MarriageMeld[]|null{
@@ -97,7 +102,7 @@ export function maalOptions(hand:MarriageCard[], allowDublee=true):MaalOption[]{
   }
   const options:MaalOption[]=[],seen=new Set<string>();
   for(const choice of choices){
-    const key=signature(choice);if(seen.has(key))continue;seen.add(key);
+    const key=groupSignature(choice,faceKey);if(seen.has(key))continue;seen.add(key);
     let placed=false;
     if(choice.route==='normal')for(const option of options){const variant=within(choice,option.choice);if(variant){option.variants.push(variant);placed=true;break;}}
     if(!placed)options.push({choice,variants:[choice]});
@@ -164,4 +169,25 @@ export function maalRouteOptions(options:MaalOption[], route:MaalChoice['route']
     for(const variant of option.variants){const key=choiceKey(variant);if(!entry.seen.has(key)){entry.seen.add(key);entry.option.variants.push(variant);}}
   }
   return [...shapes.values()].map(entry=>entry.option);
+}
+
+export function maalPages(choices: MaalOption[], route: MaalChoice['route'] | undefined) {
+  const grouped = maalRouteOptions(choices, route);
+  return route === 'dublee'
+    ? grouped.flatMap(option => option.variants.map(choice => ({ choice, variants: [choice] })))
+    : grouped;
+}
+
+// A draw can reorder pages, extend runs, or introduce a second route.
+// Use the newly validated option, never submit a group from an older hand.
+export function findMaalSelection(choices: MaalOption[], previous: MaalChoice, hand: MarriageCard[]) {
+  const pages = maalPages(choices, previous.route);
+  const faces = new Map(hand.map(card => [card.card_id, card.suit + ':' + card.rank]));
+  const faceKey = (id: string) => faces.get(id) ?? id;
+  const wanted = groupSignature(previous, faceKey);
+  for (const [page, option] of pages.entries()) {
+    const variant = option.variants.findIndex(choice => groupSignature(choice, faceKey) === wanted);
+    if (variant >= 0) return { route: previous.route, page, variant };
+  }
+  return { route: previous.route, page: 0, variant: 0 };
 }
